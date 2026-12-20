@@ -196,6 +196,14 @@ function M.parse(xml)
                                 m.score_metadata=sm
                                 for _,event in ipairs(m.events) do
                                     event.written_pitch=scorexml.tab_written_pitch(event,sm,staff)
+                                    for _,source in ipairs(sm.events) do
+                                        if source.staff==staff and source.time==event.time and source.pitch and event.pitch
+                                            and source.pitch.step==event.pitch.step and source.pitch.octave==event.pitch.octave
+                                            and source.pitch.alter==event.pitch.alter then
+                                            event.staff_marks=source.staff_marks
+                                            break
+                                        end
+                                    end
                                 end
                             end
                             choices[#choices+1]={title=title,measures=selected,has_tab=not not tabseen[staff],is_tab=true,staff=staff,part_id=part.attr.id}
@@ -224,7 +232,7 @@ function M.parse(xml)
                         end
                         for _,e in ipairs(m.rests) do if e.staff==staff then rests[#rests+1]=e end end
                         selected[#selected+1]={number=m.number,events=events,rests=rests,
-                            directions={},duration=m.duration,time_signature=m.time_signature,score_metadata=m}
+                            directions={},duration=m.duration,time_signature=m.time_signature,time_change=m.time_change,score_metadata=m}
                     end
                     if #selected>0 then return {title=title,measures=selected,staff=staff,is_tab=false} end
                 end

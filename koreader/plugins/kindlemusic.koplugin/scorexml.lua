@@ -86,7 +86,7 @@ function M.read(doc)
                     divisions=num(item,"divisions",divisions)
                     if divisions<=0 then error("Divisões musicais inválidas.") end
                     local tm=one(item,"time")
-                    if tm then current_time={beats=val(tm,"beats"),beat_type=val(tm,"beat-type")} end
+                    if tm then current_time={beats=val(tm,"beats"),beat_type=val(tm,"beat-type")}; m.time_change=true end
                     for _,c in ipairs(all(item,"clef")) do
                         local staff=tonumber(c.attr.number) or 1
                         local sign=val(c,"sign")
@@ -114,15 +114,22 @@ function M.read(doc)
                     m.duration=math.max(m.duration,start+duration,cursor)
                     local staff=num(item,"staff",1)
                     local p=pitch(item)
-                    local links={}
+                    local links, marks={}, {}
                     local notations=one(item,"notations")
                     for _,n in ipairs(notations and notations.children or {}) do
                         if n.name=="tied" or n.name=="slur" then
                             links[#links+1]={kind=n.name,type=n.attr.type,number=n.attr.number or "1"}
+                        elseif n.name=="fermata" then marks[#marks+1]="fermata"
+                        elseif n.name=="articulations" or n.name=="ornaments" or n.name=="technical" then
+                            for _,mark in ipairs(n.children) do
+                                if mark.name=="staccato" or mark.name=="staccatissimo" or mark.name=="accent" or mark.name=="strong-accent" or mark.name=="tenuto" or mark.name=="trill-mark" or mark.name=="mordent" or mark.name=="inverted-mordent" or mark.name=="turn" or mark.name=="up-bow" or mark.name=="down-bow" or mark.name=="harmonic" then
+                                    marks[#marks+1]=mark.name
+                                end
+                            end
                         end
                     end
                     local entry={time=start,duration=duration,staff=staff,pitch=p,rhythm=rhythm(item),
-                        techniques={marks={},links=links,bends={}},clef=clefs[staff],key=keys[staff] or keys[0],transpose=transpose[staff] or transpose[0],
+                        techniques={marks={},links=links,bends={}},staff_marks=marks,clef=clefs[staff],key=keys[staff] or keys[0],transpose=transpose[staff] or transpose[0],
                         octave_shift=octave_shift[staff] or 0}
                     if p then mark(staff); m.events[#m.events+1]=entry
                     elseif one(item,"rest") then m.rests[#m.rests+1]=entry end
@@ -141,9 +148,23 @@ function M.read(doc)
                             elseif d.octave_shift.type=="up" then octave_shift[d.staff]=-octaves
                             elseif d.octave_shift.type=="stop" then octave_shift[d.staff]=0 end
                         end
+                        local wedge=one(kind,"wedge")
+                        if wedge then d.wedge={type=wedge.attr.type,number=wedge.attr.number or "1"} end
+                        if one(kind,"segno") then d.symbol="segno" end
+                        if one(kind,"coda") then d.symbol="coda" end
+                        local dynamics=one(kind,"dynamics")
+                        if dynamics and dynamics.children[1] then d.dynamic=dynamics.children[1].name end
+                        local rehearsal=one(kind,"rehearsal")
+                        if rehearsal then d.rehearsal=rehearsal.text end
                         d.words=val(kind,"words") or d.words
                     end
                     m.directions[#m.directions+1]=d
+                elseif item.name=="barline" then
+                    m.barlines=m.barlines or {}
+                    local repeat_sign=one(item,"repeat")
+                    m.barlines[#m.barlines+1]={location=item.attr.location or "right",
+                        style=val(item,"bar-style"),repeat_direction=repeat_sign and repeat_sign.attr.direction,
+                        ending=one(item,"ending") and one(item,"ending").attr.number}
                 elseif item.name=="harmony" then
                     local root=one(item,"root")
                     local bass=one(item,"bass")
@@ -236,6 +257,7 @@ function M.match_tab(tab,parts)
             note.clef,note.key=match.clef,match.key
             note.staff_rhythm=match.rhythm
             note.staff_links=match.techniques.links
+            note.staff_marks=match.staff_marks
         end
     end
 end

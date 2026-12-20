@@ -28,7 +28,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
     table.sort(voices)
     local has_score=mode=="both" or mode=="score"
     local has_tab=mode~="score"
-    local staff_space=has_score and font*10 or 0
+    local staff_space=has_score and font*7.3 or 0
     local top_space=font*2.7+staff_space
     local rhythm_space=show_rhythm~=false and math.max(1,#voices)*font*1.7 or 0
     local lineheight = (has_tab and gap*5 or 0) + top_space + rhythm_space + font
@@ -77,12 +77,12 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
         for _,group in ipairs(groups) do
             local count=#notation.collect_bends(group.notes)
             local chord_label=(#group.notes>1 and count>0) and .4 or 0
-            group.advance=font*(2.25+math.max(0,count-1)*.95+chord_label)
+            group.advance=font*((has_score and 1.65 or 2.25)+math.max(0,count-1)*.95+chord_label)
         end
         local first=1
         repeat
             local last=first-1
-            local partwidth=font*(has_score and (4.5+.35*max_fifths) or 3)
+            local partwidth=font*(has_score and (4.1+.15*max_fifths) or 3)
             while last<#groups and partwidth+groups[last+1].advance<=available do
                 partwidth=partwidth+groups[last+1].advance
                 last=last+1

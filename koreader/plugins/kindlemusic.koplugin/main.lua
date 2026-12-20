@@ -187,13 +187,13 @@ function Viewer:paintTo(bb,x,y)
         local positions, groups, coordinates, boundaries={}, {}, {}, {}
         for _,part in ipairs(line) do
             local pw=part.width*scale
-            boundaries[#boundaries+1]={x=px}
+            boundaries[#boundaries+1]={x=px,measure=part.measure,side="left",first=part.first}
             if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
             if part.first then
-                text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*9.4) or (ly-f*2.65),pw-8)
+                text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*7.3-line.staff_lower) or (ly-f*2.65),pw-8)
                 local m=self.score.measures[part.measure]
-                if (part.measure==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type then
-                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+(metrics.has_score and f*(.6+.35*metrics.max_fifths) or f*.25),metrics.has_score and (ly-f*7) or (ly-f*2.65),pw-f*1.5)
+                if not metrics.has_score and (part.measure==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type then
+                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+(metrics.has_score and f*(.6+.35*metrics.max_fifths) or f*.25),metrics.has_score and (ly-f*4.8-line.staff_lower) or (ly-f*2.65),pw-f*1.5)
                 end
             end
             local n=#part.groups
@@ -206,14 +206,14 @@ function Viewer:paintTo(bb,x,y)
                     total_advance=total_advance+distance
                     if j<i then used=used+distance end
                 end
-                local left_pad=f+(metrics.has_score and f*(1.5+.35*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
+                local left_pad=f+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
                 local right_pad=f+math.max(0,(part.groups[n].advance or f*2.25)-f*2.25)*scale/2
                 local room=math.max(0,pw-left_pad-right_pad)
                 local minstep=math.min(1,room/math.max(1,total_advance))
                 local extra=math.max(0,room-total_advance*minstep)
                 local fraction=lasttime>firsttime and (group.time-firsttime)/(lasttime-firsttime) or 0
                 local gx=px+left_pad+used*minstep+extra*fraction
-                local point={group=group,x=gx,measure=part.measure,order=part.measure*1000000+group.time}
+                local point={group=group,x=gx,measure=part.measure,start_time=part.start_time,order=part.measure*1000000+group.time}
                 groups[#groups+1]=point
                 for _,note in ipairs(group.notes) do
                     local coord={x=gx,y=ly+((note.string or 1)-1)*metrics.gap,note=note,order=note._order}
@@ -222,13 +222,13 @@ function Viewer:paintTo(bb,x,y)
             end
             px=px+pw
             if part.last then
-                boundaries[#boundaries+1]={x=px-2}
+                boundaries[#boundaries+1]={x=px-2,measure=part.measure,side="right",last=part.last}
                 if metrics.has_tab then bb:paintRect(math.floor(px-2),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
             end
         end
         if metrics.has_score then
-            staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*8-line.staff_lower,left=lineleft,right=lineright,
-                measures=self.score.measures,staff=self.score.score_staff or self.score.staff,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,
+            staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*5.8-line.staff_lower,left=lineleft,right=lineright,
+                measures=self.score.measures,staff=self.score.score_staff or self.score.staff,show_technical=not metrics.has_tab,max_fifths=metrics.max_fifths,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,wedge_spans=self.score.wedge_spans,
                 music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,
                 text=function(label,size,tx,ty) text(bb,label,size,tx,ty) end})
         end

@@ -5,7 +5,12 @@ local symbols=require("symbols")
 local M={}
 M.position=require("scorexml").position
 local glyph={G="",F="",C="",sharp="",flat="",natural="",
-    notehead="",half="",whole=""}
+    doubleSharp="",doubleFlat="",notehead="",half="",whole="",
+    restWhole="",restHalf="",restQuarter="",restEighth="",
+    rest16="",rest32="",rest64="",
+    staccato="",staccatissimo="",accent="",tenuto="",
+    marcato="",fermata="",trill="",mordent="",
+    inverted_mordent="",turn="",upbow="",downbow="",harmonic="",segno="",coda=""}
 local sharp_order={"F","C","G","D","A","E","B"}
 local flat_order={"B","E","A","D","G","C","F"}
 function M.draw(bb, groups, boundaries, opt)
@@ -15,6 +20,38 @@ function M.draw(bb, groups, boundaries, opt)
     for i=0,4 do bb:paintRect(math.floor(left),math.floor(top+i*gap),math.floor(right-left),line_width,BB.COLOR_BLACK) end
     for _,b in ipairs(boundaries) do
         bb:paintRect(math.floor(b.x),math.floor(top),line_width,math.floor(4*gap),BB.COLOR_BLACK)
+        local meta=opt.measures[b.measure] and opt.measures[b.measure].score_metadata
+        local measure=opt.measures[b.measure]
+        if b.side=="left" and b.first and measure and (b.measure==1 or measure.time_change)
+            and measure.time_signature then
+            local time=measure.time_signature
+            local function digits(value)
+                local result=""
+                for c in tostring(value or ""):gmatch("%d") do
+                    result=result..({"","","","","","","","","",""})[tonumber(c)+1]
+                end
+                return result
+            end
+            local tx=b.x+f*(.55+.35*(opt.max_fifths or 0))
+            opt.music(digits(time.beats),gap*2.4,tx,top+gap*2,true)
+            opt.music(digits(time.beat_type),gap*2.4,tx,top+gap*4,true)
+        end
+        for _,bar in ipairs(meta and meta.barlines or {}) do
+            if bar.location==b.side and ((b.side=="left" and b.first) or (b.side=="right" and b.last)) then
+                if bar.style=="light-light" or bar.style=="light-heavy" or bar.repeat_direction then
+                    local offset=b.side=="right" and -gap*.25 or gap*.25
+                    local thick=(bar.style=="light-heavy" or bar.repeat_direction) and line_width*3 or line_width
+                    bb:paintRect(math.floor(b.x+offset),math.floor(top),thick,math.floor(4*gap),BB.COLOR_BLACK)
+                end
+                if bar.repeat_direction then
+                    local dx=bar.repeat_direction=="backward" and -gap*.5 or gap*.5
+                    for _,dy in ipairs({1.5,2.5}) do
+                        bb:paintCircle(math.floor(b.x+dx),math.floor(top+dy*gap),math.max(1,math.floor(gap*.09)),BB.COLOR_BLACK)
+                    end
+                end
+                if bar.ending then opt.text(bar.ending..".",f*.42,b.x+f*.2,top-f*1.8) end
+            end
+        end
     end
     local previous_measure
     local previous_clef
@@ -41,7 +78,7 @@ function M.draw(bb, groups, boundaries, opt)
         if not groupclef or groupclef.sign=="TAB" then groupclef=fallback end
         local clef_id=groupclef.sign..":"..(groupclef.line or 2)..":"..(groupclef.octave or 0)
         if previous_clef and clef_id~=previous_clef then
-            opt.music(glyph[groupclef.sign] or glyph.G,gap*3,point.x-f*1.25,top+(5-(groupclef.line or 2))*gap)
+            opt.music(glyph[groupclef.sign] or glyph.G,gap*2.2,point.x-f*1.55,top+(5-(groupclef.line or 2))*gap)
         end
         previous_clef=clef_id
         for _,note in ipairs(point.group.notes) do
@@ -65,8 +102,8 @@ function M.draw(bb, groups, boundaries, opt)
                 if prior==nil then prior=default[p.step] or 0 end
                 local alter=p.alter or 0
                 if alter~=prior or p.accidental then
-                    local name=alter==1 and "sharp" or alter==-1 and "flat" or alter==0 and "natural"
-                    if name then opt.music(glyph[name],gap*4,point.x-f*.6,ny,true) end
+                    local name=alter==2 and "doubleSharp" or alter==-2 and "doubleFlat" or alter==1 and "sharp" or alter==-1 and "flat" or alter==0 and "natural"
+                    if name then opt.music(glyph[name],gap*4,point.x-f*.85,ny,true) end
                     accidental_state[key_id]=alter
                 end
                 local kind=symbols.kind(note)
@@ -81,7 +118,17 @@ function M.draw(bb, groups, boundaries, opt)
                     groupvoice.min=math.min(groupvoice.min,ny)
                     groupvoice.max=math.max(groupvoice.max,ny)
                 end
-                for i=1,(note.rhythm.dots or 0) do bb:paintCircle(math.floor(point.x+f*(.5+.15*i)),math.floor(ny-gap*.2),math.max(1,math.floor(f*.05)),BB.COLOR_BLACK) end
+                local mark_glyph={staccato=glyph.staccato,staccatissimo=glyph.staccatissimo,
+                    accent=glyph.accent,["strong-accent"]=glyph.marcato,tenuto=glyph.tenuto,fermata=glyph.fermata,
+                    ["trill-mark"]=glyph.trill,mordent=glyph.mordent,["inverted-mordent"]=glyph.inverted_mordent,
+                    turn=glyph.turn,["up-bow"]=glyph.upbow,["down-bow"]=glyph.downbow,harmonic=glyph.harmonic}
+                for i,mark in ipairs(note.staff_marks or {}) do
+                    local technical=mark=="up-bow" or mark=="down-bow" or mark=="harmonic"
+                    if mark_glyph[mark] and (not technical or opt.show_technical) then
+                        opt.music(mark_glyph[mark],gap*2.1,point.x,ny-gap*(1.1+1.15*(i-1)),true)
+                    end
+                end
+                for i=1,((note.staff_rhythm or note.rhythm).dots or 0) do bb:paintCircle(math.floor(point.x+f*(.5+.15*i)),math.floor(ny-gap*.2),math.max(1,math.floor(f*.05)),BB.COLOR_BLACK) end
             end
         end
         for voice,v in pairs(groupvoices) do
@@ -115,7 +162,7 @@ function M.draw(bb, groups, boundaries, opt)
         end
         if metadata then
             for _,h in ipairs(metadata.harmony) do
-                if h.root and point.group.time>=h.time and not displayed_annotations[h] then
+                if h.root and h.time>=(point.start_time or 0) and point.group.time>=h.time and not displayed_annotations[h] then
                     local accidental=({[-1]="♭",[1]="♯"})[h.alter] or ""
                     local bass=h.bass and ("/"..h.bass..(({[-1]="♭",[1]="♯"})[h.bass_alter] or "")) or ""
                     opt.text(h.root..accidental..(h.kind or "")..bass,f*.55,point.x,top-f*2.2)
@@ -123,8 +170,12 @@ function M.draw(bb, groups, boundaries, opt)
                 end
             end
             for _,d in ipairs(metadata.directions) do
-                if point.group.time>=d.time and not displayed_annotations[d] then
+                if d.time>=(point.start_time or 0) and point.group.time>=d.time and not displayed_annotations[d] then
                     if d.tempo then opt.text("♩ = "..d.tempo,f*.5,point.x,top-f*3.1) end
+                    if d.rehearsal then opt.text(d.rehearsal,f*.6,point.x,top-f*3.8) end
+                    if d.words then opt.text(d.words,f*.45,point.x,top-f*2.65) end
+                    if d.dynamic then opt.text(d.dynamic,f*.52,point.x,top+gap*4+f*.6) end
+                    if d.symbol and glyph[d.symbol] then opt.music(glyph[d.symbol],gap*2,point.x,top-f*.9,true) end
                     displayed_annotations[d]=true
                 end
             end
@@ -141,8 +192,15 @@ function M.draw(bb, groups, boundaries, opt)
             tuplets[voice]=t
         end
         for _,rest in ipairs(point.group.rests) do
-            rest.is_rest=true
-            symbols.rhythm(bb,rest,point.x,top+gap,f*.8,opt.text,true)
+            local kind=symbols.kind(rest)
+            local rests={whole=glyph.restWhole,half=glyph.restHalf,quarter=glyph.restQuarter,
+                eighth=glyph.restEighth,["16th"]=glyph.rest16,["32nd"]=glyph.rest32,["64th"]=glyph.rest64}
+            if rests[kind] then
+                opt.music(rests[kind],gap*4,point.x,top+gap*2,true)
+                for i=1,(rest.rhythm.dots or 0) do
+                    bb:paintCircle(math.floor(point.x+f*(.45+.15*i)),math.floor(top+gap*1.8),math.max(1,math.floor(f*.05)),BB.COLOR_BLACK)
+                end
+            end
         end
     end
     for _,span in ipairs(opt.spans or {}) do
@@ -159,6 +217,19 @@ function M.draw(bb, groups, boundaries, opt)
     end
     local first,last=groups[1],groups[#groups]
     if first and last then
+        for _,span in ipairs(opt.wedge_spans or {}) do
+            if span.start<=last.order and span.finish>=first.order then
+                local sx,ex=left,right
+                for _,point in ipairs(groups) do if point.order>=span.start then sx=point.x; break end end
+                for _,point in ipairs(groups) do if point.order>=span.finish then ex=point.x; break end end
+                if sx==first.x or sx==left then sx=sx+f*.85 end
+                local y=top+gap*4+f*.75
+                local start_width=span.kind=="crescendo" and 0 or f*.3
+                local end_width=span.kind=="crescendo" and f*.3 or 0
+                symbols.line(bb,sx,y-start_width,ex,y-end_width,line_width)
+                symbols.line(bb,sx,y+start_width,ex,y+end_width,line_width)
+            end
+        end
         for _,span in ipairs(opt.octave_spans or {}) do
             if span.start<=last.order and span.finish>=first.order then
                 local sx,ex=left,right

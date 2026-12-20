@@ -81,10 +81,23 @@ function M.prepare(score)
     score.spans=spans
     score.staff_spans=score.score_staff and staff_spans or spans
     score.octave_spans={}
-    local octave_active={}
+    score.wedge_spans={}
+    local octave_active,wedge_active={},{}
     for mi,measure in ipairs(score.measures) do
         local metadata=measure.score_metadata
         for _,d in ipairs(metadata and metadata.directions or {}) do
+            local wedge=d.wedge
+            if wedge and d.staff==(score.score_staff or score.staff) then
+                local order=mi*1000000+d.time
+                if wedge.type=="crescendo" or wedge.type=="diminuendo" then
+                    wedge_active[wedge.number]={start=order,kind=wedge.type}
+                elseif wedge.type=="stop" and wedge_active[wedge.number] then
+                    local span=wedge_active[wedge.number]
+                    span.finish=order
+                    score.wedge_spans[#score.wedge_spans+1]=span
+                    wedge_active[wedge.number]=nil
+                end
+            end
             local shift=d.octave_shift
             if shift and d.staff==(score.score_staff or score.staff) then
                 local order=mi*1000000+d.time

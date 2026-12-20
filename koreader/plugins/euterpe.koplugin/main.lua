@@ -44,9 +44,14 @@ local function stop_session()
     session_active=false
     if Screensaver.setup==euterpe_setup then Screensaver.setup=original_setup end
 end
+local active_library,active_viewer
 local function exit_app()
     stop_session()
-    UIManager:nextTick(function() UIManager:broadcastEvent(Event:new("Exit")) end)
+    UIManager:nextTick(function()
+        if active_viewer then UIManager:close(active_viewer); active_viewer=nil end
+        if active_library then UIManager:close(active_library); active_library=nil end
+        UIManager:broadcastEvent(Event:new("Exit"))
+    end)
 end
 local Viewer = InputContainer:extend{ name = "euterpe_viewer" }
 local font_path=debug.getinfo(1,"S").source:gsub("^@",""):gsub("main.lua$","Bravura.otf")
@@ -211,6 +216,7 @@ function Viewer:turn(direction)
     if page~=self.page then self.page=page; UIManager:setDirty(self,"ui") end
 end
 function Viewer:onClose()
+    if active_viewer==self then active_viewer=nil end
     UIManager:close(self)
     UIManager:setDirty(nil,"ui")
     return true
@@ -502,6 +508,7 @@ function App:open(path)
     local score,problem=parser.parse(data)
     if not score then message("Não foi possível ler a música.\n"..tostring(problem)); return end
     local viewer=Viewer:new{score=notation.prepare(score)}
+    active_viewer=viewer
     UIManager:show(viewer,"ui",viewer.dimen)
 end
 function App:library()
@@ -525,7 +532,8 @@ function App:library()
     items[#items+1]={text="Sair",callback=exit_app}
     local library=Menu:new{title="Euterpe — Biblioteca",width=Screen:getWidth(),item_table=items}
     local parent_on_close=library.onCloseWidget
-    library.onCloseWidget=function(widget) stop_session(); parent_on_close(widget) end
+    library.onCloseWidget=function(widget) if active_library==widget then active_library=nil end; stop_session(); parent_on_close(widget) end
+    active_library=library
     UIManager:show(library)
 end
 function App:init()

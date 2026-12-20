@@ -1,11 +1,11 @@
 # Euterpe
 
-Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.1.0 foi desenvolvida para KOReader v2025.04 e testada na resolução de um Kindle Paperwhite de 12ª geração.
+Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.1.1 foi desenvolvida para KOReader v2025.04 e testada na resolução de um Kindle Paperwhite de 12ª geração.
 
 ## Instalação
 
 1. Feche o KOReader e conecte o Kindle por USB.
-2. Extraia `Euterpe-v1.1.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
+2. Extraia `Euterpe-v1.1.1.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
 3. Ejete o Kindle com segurança, desconecte o cabo e escolha **Euterpe** no KUAL.
 
 Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Euterpe** do gerenciador de arquivos do KOReader. Na pasta `Euterpe`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.

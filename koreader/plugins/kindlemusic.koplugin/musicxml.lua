@@ -73,6 +73,15 @@ local function technique_data(note)
     end
     return result
 end
+local function pitch_data(note)
+    local pitch=child(note,"pitch")
+    if not pitch then return nil end
+    local step=value(pitch,"step")
+    local octave=tonumber(value(pitch,"octave"))
+    if not step or not step:match("^[A-G]$") or not octave then return nil end
+    return {step=step,octave=octave,alter=number(pitch,"alter",0),
+        accidental=value(note,"accidental")}
+end
 local function rhythm_data(note)
     local beams={}
     for _, b in ipairs(children(note,"beam")) do
@@ -144,7 +153,7 @@ function M.parse(xml)
                             local techniques=technique_data(item)
                             events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff,
                                 rhythm=rhythm_data(item), techniques=techniques,
-                                muted=muted}
+                                muted=muted,pitch=pitch_data(item)}
                         elseif child(item,"rest") then
                             rests[#rests+1]={time=start,duration=dur,staff=staff,rhythm=rhythm_data(item)}
                         elseif not child(item,"unpitched") then

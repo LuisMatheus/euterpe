@@ -11,3 +11,6 @@ for i,n in ipairs(notes) do
     assert(n.string==3 and n.fret==frets[i] and n.time==times[i], "nota "..i)
 end
 print("Exemplo oficial MusicXML: notas e tempos corretos")
+assert(notes[1].pitch.step=="C" and notes[1].pitch.octave==4 and notes[1].pitch.alter==0)
+assert(notes[3].pitch.step=="E" and notes[3].pitch.octave==4 and notes[3].pitch.alter==-1)
+print("Alturas MusicXML preservam notas, oitavas e alterações")

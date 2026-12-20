@@ -60,4 +60,4 @@ for number, notes in enumerate(melodies, 1):
         direction = add(measure, "direction")
         add(add(direction, "direction-type"), "octave-shift", type="stop", size="8", number="1")
 E.indent(root, space="  ")
-E.ElementTree(root).write(Path(__file__).resolve().parent.parent / "KindleMusic" / "Estudo de claves.musicxml", encoding="utf-8", xml_declaration=True)
+E.ElementTree(root).write(Path(__file__).resolve().parent.parent / "Euterpe" / "Estudo de claves.musicxml", encoding="utf-8", xml_declaration=True)

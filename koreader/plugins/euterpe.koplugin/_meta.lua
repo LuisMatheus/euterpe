@@ -1,5 +1,5 @@
 return {
-    name = "kindlemusic",
-    fullname = "Kindle Music",
+    name = "euterpe",
+    fullname = "Euterpe",
     description = "Biblioteca offline de tablaturas MusicXML para guitarra.",
 }

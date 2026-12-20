@@ -1,7 +1,7 @@
 local parser=require('musicxml')
 local layout=require('layout')
 local notation=require('notation')
-local f=assert(io.open('KindleMusic/Estudo de ritmo e comentários.musicxml','rb'))
+local f=assert(io.open('Euterpe/Estudo de ritmo e comentários.musicxml','rb'))
 local score=notation.prepare(assert(parser.parse(f:read('*a')))); f:close()
 local pages=layout.paginate(score,1264,1680,46,true,'tab_rhythm')
 assert(pages[1][1][1].show_tab_time, 'a fórmula deve aparecer na tablatura inicial')

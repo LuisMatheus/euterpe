@@ -1,0 +1,32 @@
+require('setupkoenv')
+G_defaults=require('luadefaults'):open()
+G_reader_settings=require('luasettings'):open('/tmp/euterpe-menu-settings.lua')
+G_reader_settings:saveSetting('kindlemusic_font',24)
+G_reader_settings:saveSetting('kindlemusic_rhythm',false)
+package.path=assert(os.getenv('EUTERPE_PLUGIN_PATH'))..'/?.lua;'..package.path
+local Device=require('device')
+require('document/canvascontext'):init(Device)
+local UIManager=require('ui/uimanager')
+local app=require('main'):new{ui={menu={registerToMainMenu=function() end}}}
+app:open(assert(os.getenv('EUTERPE_DEMO')))
+local viewer=UIManager._window_stack[#UIManager._window_stack].widget
+assert(G_reader_settings:readSetting('euterpe_rhythm')==false)
+assert(G_reader_settings:readSetting('euterpe_font')==24)
+assert(viewer._zones.euterpe_menu_tap.handler())
+local container=assert(viewer.menu_container)
+assert(viewer._zones.euterpe_menu_swipe.handler({direction='south'}))
+assert(viewer.menu_container==container)
+UIManager:forceRePaint()
+assert(#container[1].item_table==5)
+local oldfont=viewer.font
+container[1]:onMenuSelect(container[1].item_table[5])
+assert(viewer.font>oldfont and viewer.menu_container==nil)
+viewer:showMenu()
+container=viewer.menu_container
+container[1]:onSwipe(nil,{direction='north'})
+assert(viewer.menu_container==nil)
+assert(viewer._zones.euterpe_menu_pan.handler({direction='south'}))
+viewer.menu_container[1]:closeMenu()
+assert(viewer.menu_container==nil)
+viewer:onClose()
+print('Menu: toque, gestos, fechamento e migração passaram')

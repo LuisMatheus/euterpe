@@ -1,7 +1,7 @@
 require('setupkoenv')
 G_defaults=require('luadefaults'):open()
 G_reader_settings=require('luasettings'):open('/tmp/km-refresh-test-settings.lua')
-package.path=assert(os.getenv('KM_PLUGIN_PATH'))..'/?.lua;'..package.path
+package.path=assert(os.getenv('EUTERPE_PLUGIN_PATH'))..'/?.lua;'..package.path
 local Device=require('device')
 require('document/canvascontext'):init(Device)
 local UIManager=require('ui/uimanager')
@@ -24,7 +24,7 @@ for _,flash in ipairs({true,false}) do
  item:onTapSelect(nil,{pos={x=d.x+d.w/2,y=d.y+d.h/2}})
  UIManager:forceRePaint()
  local viewer=UIManager._window_stack[#UIManager._window_stack].widget
- assert(viewer.name=='kindlemusic_viewer' and viewer.page==1)
+ assert(viewer.name=='euterpe_viewer' and viewer.page==1)
  local full=false
  for _,r in ipairs(regions) do
   if not r.region or (r.region.x==0 and r.region.y==0 and r.region.w==Device.screen:getWidth() and r.region.h==Device.screen:getHeight()) then full=true end

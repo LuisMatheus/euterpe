@@ -91,5 +91,5 @@ note(m,4,2,6,"eighth",beam="begin")
 note(m,3,0,6,"eighth",beam="end")
 note(m,2,0,6,"eighth")
 E.indent(score,space="  ")
-out=Path(__file__).resolve().parent.parent/"KindleMusic"/"Estudo de técnicas.musicxml"
+out=Path(__file__).resolve().parent.parent/"Euterpe"/"Estudo de técnicas.musicxml"
 E.ElementTree(score).write(out,encoding="utf-8",xml_declaration=True)

@@ -1,7 +1,7 @@
 local parser=require('musicxml')
 local notation=require('notation')
 local layout=require('layout')
-local f=assert(io.open('KindleMusic/Estudo de compassos, andamento e letra.musicxml','rb'))
+local f=assert(io.open('Euterpe/Estudo de compassos, andamento e letra.musicxml','rb'))
 local score=notation.prepare(assert(parser.parse(f:read('*a')))); f:close()
 local meters={{'4','4',4},{'5','4',5},{'5','8',2.5},{'12','8',6},{'4','4',4}}
 for i,m in ipairs(score.measures) do

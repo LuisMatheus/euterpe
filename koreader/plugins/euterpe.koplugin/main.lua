@@ -2,6 +2,8 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
+local TouchMenu = require("ui/widget/touchmenu")
+local CenterContainer = require("ui/widget/container/centercontainer")
 local InfoMessage = require("ui/widget/infomessage")
 local TextWidget = require("ui/widget/textwidget")
 local Font = require("ui/font")
@@ -21,8 +23,8 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local RenderText = require("ui/rendertext")
 
 local Screen = Device.screen
-local MUSIC_DIR = os.getenv("KINDLE_MUSIC_DIR") or "/mnt/us/KindleMusic"
-local Viewer = InputContainer:extend{ name = "kindlemusic_viewer" }
+local MUSIC_DIR = os.getenv("EUTERPE_DIR") or "/mnt/us/Euterpe"
+local Viewer = InputContainer:extend{ name = "euterpe_viewer" }
 local font_path=debug.getinfo(1,"S").source:gsub("^@",""):gsub("main.lua$","Bravura.otf")
 local font_list=require("fontlist"):getFontList()
 local found_music_font=false
@@ -52,32 +54,57 @@ local function text(bb, label, size, x, y, max_width)
 end
 function Viewer:init()
     self.dimen=Geom:new{x=0,y=0,w=Screen:getWidth(),h=Screen:getHeight()}
-    self.font=G_reader_settings:readSetting("kindlemusic_font") or Screen:scaleBySize(18)
+    for _, key in ipairs({"font", "rhythm", "mode"}) do
+        if G_reader_settings:readSetting("euterpe_"..key) == nil then
+            local old=G_reader_settings:readSetting("kindlemusic_"..key)
+            if old ~= nil then G_reader_settings:saveSetting("euterpe_"..key,old) end
+        end
+    end
+    self.font=G_reader_settings:readSetting("euterpe_font") or Screen:scaleBySize(18)
     self.minfont=Screen:scaleBySize(13)
     self.maxfont=Screen:scaleBySize(30)
     self.font=math.max(self.minfont, math.min(self.maxfont,self.font))
-    self.show_rhythm=G_reader_settings:nilOrTrue("kindlemusic_rhythm")
-    self.mode=G_reader_settings:readSetting("kindlemusic_mode") or (self.show_rhythm and "tab_rhythm" or "tab")
+    self.show_rhythm=G_reader_settings:nilOrTrue("euterpe_rhythm")
+    self.mode=G_reader_settings:readSetting("euterpe_mode") or (self.show_rhythm and "tab_rhythm" or "tab")
     if not self.score.is_tab then self.mode="score" end
     self.show_rhythm=self.mode=="tab_rhythm"
     self.page=1
     self:repaginate()
     self:registerTouchZones({
-        {id="km_back", ges="tap", screen_zone={ratio_x=0,ratio_y=0,ratio_w=.22,ratio_h=.09},
-            handler=function() self:onClose(); return true end},
-        {id="km_legend", ges="tap", screen_zone={ratio_x=.22,ratio_y=0,ratio_w=.19,ratio_h=.09},
-            handler=function() self:legend(); return true end},
-        {id="km_display", ges="tap", screen_zone={ratio_x=.41,ratio_y=0,ratio_w=.21,ratio_h=.09},
-            handler=function() self:chooseMode(); return true end},
-        {id="km_smaller", ges="tap", screen_zone={ratio_x=.62,ratio_y=0,ratio_w=.18,ratio_h=.09},
-            handler=function() self:resize(-1); return true end},
-        {id="km_larger", ges="tap", screen_zone={ratio_x=.8,ratio_y=0,ratio_w=.2,ratio_h=.09},
-            handler=function() self:resize(1); return true end},
+        {id="euterpe_menu_tap", ges="tap", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
+            handler=function() return self:showMenu() end},
+        {id="euterpe_menu_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
+            handler=function(ges) if ges.direction=="south" then return self:showMenu() end end},
+        {id="euterpe_menu_pan", ges="pan", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
+            handler=function(ges) if ges.direction=="south" then return self:showMenu() end end},
         {id="km_prev", ges="tap", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=.35,ratio_h=.91},
             handler=function() self:turn(-1); return true end},
         {id="km_next", ges="tap", screen_zone={ratio_x=.35,ratio_y=.09,ratio_w=.65,ratio_h=.91},
             handler=function() self:turn(1); return true end},
     })
+end
+function Viewer:showMenu()
+    if self.menu_container then return true end
+    local container=CenterContainer:new{covers_header=true,ignore="height",dimen=Screen:getSize()}
+    local function close()
+        if self.menu_container then
+            UIManager:close(self.menu_container)
+            self.menu_container=nil
+            UIManager:setDirty(self,"ui")
+        end
+    end
+    local entries={icon="appbar.menu",
+        {text="Biblioteca",callback=function() self:onClose() end},
+        {text="Legenda",callback=function() self:legend() end},
+        {text="Exibição",callback=function() self:chooseMode() end},
+        {text="A−",callback=function() self:resize(-1) end},
+        {text="A+",callback=function() self:resize(1) end},
+    }
+    local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={entries},show_parent=container,close_callback=close}
+    container[1]=menu
+    self.menu_container=container
+    UIManager:show(container)
+    return true
 end
 function Viewer:repaginate(measure, time)
     local function measure_annotation(label,width,size)
@@ -110,14 +137,14 @@ end
 function Viewer:resize(direction)
     local measure,time=self:anchor()
     self.font=math.max(self.minfont,math.min(self.maxfont,self.font+direction*Screen:scaleBySize(2)))
-    G_reader_settings:saveSetting("kindlemusic_font",self.font)
+    G_reader_settings:saveSetting("euterpe_font",self.font)
     self:repaginate(measure,time)
     UIManager:setDirty(self,"ui")
 end
 function Viewer:toggleRhythm()
     local measure,time=self:anchor()
     self.show_rhythm=not self.show_rhythm
-    G_reader_settings:saveSetting("kindlemusic_rhythm",self.show_rhythm)
+    G_reader_settings:saveSetting("euterpe_rhythm",self.show_rhythm)
     self:repaginate(measure,time)
     UIManager:setDirty(self,"ui")
 end
@@ -125,7 +152,7 @@ function Viewer:setMode(mode)
     local measure,time=self:anchor()
     self.mode=mode
     self.show_rhythm=mode=="tab_rhythm"
-    if self.score.is_tab then G_reader_settings:saveSetting("kindlemusic_mode",mode) end
+    if self.score.is_tab then G_reader_settings:saveSetting("euterpe_mode",mode) end
     self:repaginate(measure,time)
     UIManager:setDirty(self,"ui")
 end
@@ -147,7 +174,7 @@ function Viewer:chooseMode()
 end
 function Viewer:legend()
     UIManager:show(TextViewer:new{
-        title="Legenda — Kindle Music",
+        title="Legenda — Euterpe",
         text="Π  Palhetada para baixo\nV  Palhetada para cima\nT ou +  Tapping\n\n5 / 7  Slide ascendente\n7 \\ 5  Slide descendente\nH  Hammer-on\nP  Pull-off\nArco  Ligadura de duração\n\n↑  Bend; ½ equivale a um semitom\n↓  Release\nEm acordes, o número pequeno ao lado da seta indica a corda.\n~  Vibrato\n〈12〉  Harmônico natural\nA.H.  Harmônico artificial\nX  Nota abafada\nP.M. — Palm mute\n\nRitmo abaixo das cordas mostra hastes, barras, pausas, pontos e tercinas. Toque em Exibição para escolher o modo.",
     })
 end
@@ -165,11 +192,7 @@ function Viewer:paintTo(bb,x,y)
     local f,metrics=self.font,self.metrics
     bb:paintRect(x,y,w,h,BB.COLOR_WHITE)
     local header=Screen:scaleBySize(11)
-    text(bb,"‹ Livros",header,x+10,y+10,w*.21)
-    text(bb,"Legenda",header,x+w*.23,y+10,w*.17)
-    text(bb,"Exibição",header,x+w*.42,y+10,w*.19)
-    text(bb,"A−",header,x+w*.66,y+10,w*.12)
-    text(bb,"A+",header,x+w*.85,y+10,w*.12)
+    text(bb,"☰ Menu",header,x+10,y+10,w*.3)
     text(bb,self.score.title,math.floor(f*.9),x+metrics.margin,y+f*2,w-2*metrics.margin)
     local top=y+f*4.8+metrics.top_space
     for _,line in ipairs(self.pages[self.page] or {}) do
@@ -431,7 +454,7 @@ function Viewer:paintTo(bb,x,y)
     text(bb,"›",header,x+w-metrics.margin-header,y+h-f*1.4)
 end
 
-local App = WidgetContainer:extend{ name="kindlemusic", fullname="Kindle Music" }
+local App = WidgetContainer:extend{ name="euterpe", fullname="Euterpe" }
 local function message(s) UIManager:show(InfoMessage:new{text=s}) end
 local function readfile(path)
     if path:lower():match("%.mxl$") then return archive.read(path) end
@@ -466,17 +489,17 @@ function App:library()
         end
     end
     table.sort(items,function(a,b) return a.text:lower()<b.text:lower() end)
-    if #items==0 then message("Nenhuma música encontrada. Copie arquivos MusicXML para a pasta KindleMusic."); return end
-    UIManager:show(Menu:new{title="Kindle Music — Biblioteca",width=Screen:getWidth(),item_table=items})
+    if #items==0 then message("Nenhuma música encontrada. Copie arquivos MusicXML para a pasta Euterpe."); return end
+    UIManager:show(Menu:new{title="Euterpe — Biblioteca",width=Screen:getWidth(),item_table=items})
 end
 function App:init()
     self.ui.menu:registerToMainMenu(self)
-    if os.getenv("KINDLE_MUSIC_START")=="1" and not _G.kindlemusic_started then
-        _G.kindlemusic_started=true
+    if os.getenv("EUTERPE_START")=="1" and not _G.euterpe_started then
+        _G.euterpe_started=true
         UIManager:nextTick(function() self:library() end)
     end
 end
 function App:addToMainMenu(items)
-    items.kindlemusic={text="Kindle Music",sorting_hint="more_tools",callback=function() self:library() end}
+    items.euterpe={text="Euterpe",sorting_hint="more_tools",callback=function() self:library() end}
 end
 return App

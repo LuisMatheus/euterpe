@@ -1,4 +1,4 @@
-/KindleMusic-v*.zip
+/Euterpe-v*.zip
 __pycache__/
 *.pyc
 *.swp
@@ -6,3 +6,4 @@ __pycache__/
 /.agents/
 /.codex/
 /.aws/
+/KindleMusic-v*.zip

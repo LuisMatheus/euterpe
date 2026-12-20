@@ -2,7 +2,7 @@
 require("setupkoenv")
 G_defaults=require("luadefaults"):open()
 G_reader_settings=require("luasettings"):open("/tmp/km-02-settings.lua")
-package.path=assert(os.getenv("KM_PLUGIN_PATH")).."/?.lua;"..package.path
+package.path=assert(os.getenv("EUTERPE_PLUGIN_PATH")).."/?.lua;"..package.path
 local Device=require("device")
 require("document/canvascontext"):init(Device)
 local Font=require("ui/font")

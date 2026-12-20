@@ -1,7 +1,7 @@
 local parser=require('musicxml')
 local notation=require('notation')
 local layout=require('layout')
-local f=assert(io.open('KindleMusic/Estudo de letra e tablatura.musicxml','rb'))
+local f=assert(io.open('Euterpe/Estudo de letra e tablatura.musicxml','rb'))
 local score=notation.prepare(assert(parser.parse(f:read('*a')))); f:close()
 assert(score.measures[1].events[1].lyrics[1].text=='No')
 assert(score.measures[1].events[1].lyrics[1].syllabic=='begin')

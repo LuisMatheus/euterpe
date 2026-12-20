@@ -2,7 +2,7 @@
 require("setupkoenv")
 G_defaults=require("luadefaults"):open()
 G_reader_settings=require("luasettings"):open("/tmp/km-02-settings.lua")
-package.path=assert(os.getenv("KM_PLUGIN_PATH")).."/?.lua;"..package.path
+package.path=assert(os.getenv("EUTERPE_PLUGIN_PATH")).."/?.lua;"..package.path
 local Device=require("device")
 require("document/canvascontext"):init(Device)
 local UIManager=require("ui/uimanager")
@@ -12,7 +12,7 @@ UIManager.setDirty=function() end
 UIManager.close=function(_,widget) closed=widget end
 local App=require("main")
 local app=App:new{ui={menu={registerToMainMenu=function() end}}}
-app:open(assert(os.getenv("KM_DEMO")))
+app:open(assert(os.getenv("EUTERPE_DEMO")))
 local viewer=shown
 assert(viewer and viewer.score and #viewer.score.spans==5)
 assert(viewer.show_rhythm)
@@ -35,8 +35,8 @@ symbols.bend=bend_func
 assert(drawn[1]=="bend" and drawn[2]=="release" and drawn[3]=="bend",
     "bends em cordas distintas e release não foram desenhados")
 local oldpage=viewer.page
-viewer._zones.km_legend.handler()
-assert(shown~=viewer and shown.title=="Legenda — Kindle Music")
+viewer:legend()
+assert(shown~=viewer and shown.title=="Legenda — Euterpe")
 shown:paintTo(Device.screen.bb,0,0)
 Device.screen.bb:writePNG("/tmp/km-legend.png")
 assert(viewer.page==oldpage)
@@ -95,6 +95,6 @@ viewer:toggleRhythm()
 assert(viewer.show_rhythm==false)
 viewer:toggleRhythm()
 assert(viewer.show_rhythm==true)
-viewer._zones.km_back.handler()
+viewer:onClose()
 assert(closed==viewer)
 print("Interface v0.2: legenda, tamanho, ritmo, paginação, dimensões e saída passaram")

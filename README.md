@@ -1,23 +1,25 @@
-# Kindle Music
+# Euterpe
 
-Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 0.3.7 foi desenvolvida para KOReader v2025.04 e testada na resolução de um Kindle Paperwhite de 12ª geração.
+Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.0.0 foi desenvolvida para KOReader v2025.04 e testada na resolução de um Kindle Paperwhite de 12ª geração.
 
 ## Instalação
 
 1. Feche o KOReader e conecte o Kindle por USB.
-2. Extraia `KindleMusic-v0.3.7.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `KindleMusic`, `extensions/kindlemusic` e `koreader/plugins/kindlemusic.koplugin`.
-3. Ejete o Kindle com segurança, desconecte o cabo e escolha **Kindle Music** no KUAL.
+2. Extraia `Euterpe-v1.0.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
+3. Ejete o Kindle com segurança, desconecte o cabo e escolha **Euterpe** no KUAL.
 
-Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Kindle Music** do gerenciador de arquivos do KOReader. Na pasta `KindleMusic`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.
+Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Euterpe** do gerenciador de arquivos do KOReader. Na pasta `Euterpe`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.
 
 ## Controles
 
-- Na biblioteca, toque no nome de uma música.
-- Na tela de leitura, toque no lado esquerdo da tela para voltar e no lado direito para avançar.
-- Use **A−** e **A+** no alto para ajustar o tamanho. O aplicativo procura manter o trecho atual visível.
-- Toque em **Exibição** para escolher **Partitura + TAB**, **Somente partitura**, **TAB + ritmo** ou **Somente TAB**. A escolha fica salva. Até a primeira mudança, a opção de ritmo anterior é respeitada.
-- Toque em **Legenda** para consultar os símbolos em português. Feche a legenda para retornar à mesma página.
-- Toque em **‹ Biblioteca** para voltar à lista. Feche a lista pelo botão de fechar do KOReader.
+- Toque no topo ou deslize para baixo para abrir o menu. Toque fora ou deslize para cima para fechá-lo.
+- Toque nas laterais da tela para avançar ou voltar uma página.
+- O menu oferece Biblioteca, Legenda, Exibição e ajuste de tamanho A− e A+.
+- O tamanho e o modo de exibição mantêm o trecho atual visível sempre que possível.
+
+## Atualização de Kindle Music
+
+Feche o KOReader e faça uma cópia de segurança da pasta `KindleMusic`. Copie suas músicas para `Euterpe`, preservando arquivos com o mesmo nome e conteúdo diferente. Instale o pacote e remova os diretórios antigos `extensions/kindlemusic` e `koreader/plugins/kindlemusic.koplugin` para evitar atalhos duplicados. As configurações anteriores são importadas automaticamente quando ainda não houver uma configuração Euterpe correspondente. Mantenha a pasta antiga até conferir todas as músicas.
 
 ## Formatos e limitações
 
@@ -31,16 +33,16 @@ O leitor aceita partituras `score-partwise` e aceita MusicXML comprimido em MXL.
 
 ## Remoção
 
-Com o KOReader fechado, remova `extensions/kindlemusic` e `koreader/plugins/kindlemusic.koplugin`. A pasta `KindleMusic` contém suas músicas e pode ser preservada. A configuração de tamanho fica nas configurações do KOReader.
+Com o KOReader fechado, remova `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`. A pasta `Euterpe` contém suas músicas e pode ser preservada. A configuração de tamanho fica nas configurações do KOReader.
 
 ## Desenvolvimento e licença
 
-O aplicativo é distribuído sob a licença MIT. O parser [SLAXML](https://github.com/Phrogz/SLAXML) é incluído sob sua própria licença MIT em `koreader/plugins/kindlemusic.koplugin/SLAXML-LICENSE.txt`. O arquivo em `tests/fixtures` é o [exemplo oficial MusicXML do W3C](https://github.com/w3c/musicxml/blob/gh-pages/docs/src/data/examples/musicxml/tutorial-tablature.musicxml).
+O aplicativo é distribuído sob a licença MIT. O parser [SLAXML](https://github.com/Phrogz/SLAXML) é incluído sob sua própria licença MIT em `koreader/plugins/euterpe.koplugin/SLAXML-LICENSE.txt`. O arquivo em `tests/fixtures` é o [exemplo oficial MusicXML do W3C](https://github.com/w3c/musicxml/blob/gh-pages/docs/src/data/examples/musicxml/tutorial-tablature.musicxml).
 
 Para executar os testes locais com LuaJIT:
 
 ```sh
-export LUA_PATH='koreader/plugins/kindlemusic.koplugin/?.lua;;'
+export LUA_PATH='koreader/plugins/euterpe.koplugin/?.lua;;'
 luajit tests/musicxml.lua
 luajit tests/official.lua
 luajit tests/layout.lua
@@ -55,4 +57,4 @@ luajit tests/meter_tempo.lua
 
 `tests/archive.lua` recebe o caminho de um arquivo MXL com a música de demonstração. `tests/koreader_integration.lua` usa as bibliotecas do KOReader v2025.04 e pode testar a interface com o driver SDL `dummy`.
 
-A fonte musical [Bravura](https://github.com/steinbergmedia/bravura) é distribuída sob a SIL Open Font License 1.1, incluída no pacote. O teste gráfico `tests/koreader_score.lua` usa o KOReader v2025.04 e as variáveis `KM_PLUGIN_PATH`, `KM_DEMO` e `KM_SCORE_DEMO`.
+A fonte musical [Bravura](https://github.com/steinbergmedia/bravura) é distribuída sob a SIL Open Font License 1.1, incluída no pacote. O teste gráfico `tests/koreader_score.lua` usa o KOReader v2025.04 e as variáveis `EUTERPE_PLUGIN_PATH`, `EUTERPE_DEMO` e `EUTERPE_SCORE_DEMO`.

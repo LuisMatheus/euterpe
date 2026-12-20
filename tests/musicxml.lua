@@ -1,4 +1,4 @@
-local parser=dofile("koreader/plugins/kindlemusic.koplugin/musicxml.lua")
+local parser=dofile("koreader/plugins/euterpe.koplugin/musicxml.lua")
 local xml=[[<?xml version="1.0"?>
 <score-partwise><movement-title>Teste</movement-title><part id="P1"><measure number="1">
 <attributes><divisions>2</divisions><clef><sign>TAB</sign></clef></attributes>

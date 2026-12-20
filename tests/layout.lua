@@ -1,4 +1,4 @@
-local layout=dofile("koreader/plugins/kindlemusic.koplugin/layout.lua")
+local layout=dofile("koreader/plugins/euterpe.koplugin/layout.lua")
 local score={measures={}}
 for m=1,20 do
   local events={}

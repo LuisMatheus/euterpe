@@ -1,7 +1,7 @@
 local parser=require("musicxml")
 local notation=require("notation")
 local layout=require("layout")
-local file=assert(io.open("KindleMusic/Estudo de expressão na guitarra.musicxml","rb"))
+local file=assert(io.open("Euterpe/Estudo de expressão na guitarra.musicxml","rb"))
 local score=notation.prepare(assert(parser.parse(file:read("*a"))))
 file:close()
 

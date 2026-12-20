@@ -1,6 +1,7 @@
 -- Arrange whole bars when possible. Split only between simultaneous-note groups.
 local notation=require("notation")
-local staff_position=require("scorexml").position
+local scorexml=require("scorexml")
+local staff_position=scorexml.position
 local M = {}
 function M.paginate(score, width, height, font, show_rhythm, mode)
     local max_fifths=0
@@ -66,7 +67,15 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
         page_height=page_height+row_height
         line,used={},0
     end
+    local previous_tuning
     for mi, m in ipairs(score.measures) do
+        if has_tab then
+            local strings={}
+            for string_number=1,6 do strings[string_number]=scorexml.string_name(m.tab_tuning,string_number) end
+            local tuning=table.concat(strings," ")
+            if previous_tuning and tuning~=previous_tuning then pushline() end
+            previous_tuning=tuning
+        end
         local groups, bytime = {}, {}
         for _, event in ipairs(m.events) do
             local group = bytime[event.time]

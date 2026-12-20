@@ -67,16 +67,29 @@ local function midipitch(midi)
     local spelling=names[midi%12+1]
     return {step=spelling[1],alter=spelling[2],octave=math.floor(midi/12)-1}
 end
+local standard_strings={"e","B","G","D","A","E"}
+local tuning_accidental={[-2]="𝄫",[-1]="♭",[0]="",[1]="♯",[2]="𝄪"}
+
+function M.string_name(tuning, string_number)
+    local pitch=tuning and tuning.spellings[string_number]
+    if not pitch then return standard_strings[string_number] end
+    if string_number==1 and pitch.step=="E" and pitch.alter==0 then return "e" end
+    return pitch.step..(tuning_accidental[pitch.alter] or string.format("(%+g)",pitch.alter))
+end
+
 local function tuning_data(details,prior)
     local t=copy(prior or {[1]=64,[2]=59,[3]=55,[4]=50,[5]=45,[6]=40,capo=0})
+    t.spellings=copy(t.spellings or {})
     local capo=num(details,"capo")
     if capo then t.capo=capo end
     for _,n in ipairs(all(details,"staff-tuning")) do
         local line=tonumber(n.attr.line)
         local step=val(n,"tuning-step")
         local octave=num(n,"tuning-octave")
-        if line and line>=1 and line<=6 and pitchclass[step] and octave then
-            t[7-line]=(octave+1)*12+pitchclass[step]+num(n,"tuning-alter",0)
+        if line and line%1==0 and line>=1 and line<=6 and pitchclass[step] and octave then
+            local alter=num(n,"tuning-alter",0)
+            t[7-line]=(octave+1)*12+pitchclass[step]+alter
+            t.spellings[7-line]={step=step,alter=alter}
         end
     end
     return t

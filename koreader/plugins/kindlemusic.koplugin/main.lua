@@ -15,6 +15,7 @@ local layout = require("layout")
 local notation = require("notation")
 local symbols = require("symbols")
 local staff = require("staff")
+local string_name = require("scorexml").string_name
 local TextViewer = require("ui/widget/textviewer")
 local RenderText = require("ui/rendertext")
 
@@ -172,9 +173,21 @@ function Viewer:paintTo(bb,x,y)
         local scale=math.min(1.5,(w-2*metrics.margin)/total)
         local linelength=total*scale
         local lineright=lineleft+linelength
-        if metrics.has_tab then for stringno=1,6 do
-            bb:paintRect(math.floor(lineleft),math.floor(ly+(stringno-1)*metrics.gap),math.floor(linelength),2,BB.COLOR_BLACK)
-        end end
+        if metrics.has_tab then
+            local tuning=self.score.measures[line[1].measure].tab_tuning
+            for string_number=1,6 do
+                local string_y=ly+(string_number-1)*metrics.gap
+                bb:paintRect(math.floor(lineleft),math.floor(string_y),math.floor(linelength),2,BB.COLOR_BLACK)
+                local label=TextWidget:new{
+                    text=string_name(tuning,string_number),
+                    face=face(f*.66),fgcolor=BB.COLOR_BLACK,padding=0,
+                    max_width=math.floor(f*1.1),
+                }
+                local size=label:getSize()
+                label:paintTo(bb,math.floor(lineleft-f*.24-size.w),math.floor(string_y-size.h/2))
+                label:free()
+            end
+        end
         local px=lineleft
         local positions, groups, boundaries={}, {}, {}
         for _,part in ipairs(line) do

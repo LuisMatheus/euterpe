@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension>
-  <information><name>Kindle Music</name><version>0.3.2</version><author>Kindle Music</author><id>kindlemusic</id></information>
+  <information><name>Kindle Music</name><version>0.3.3</version><author>Kindle Music</author><id>kindlemusic</id></information>
   <menus><menu type="json" dynamic="true">menu.json</menu></menus>
 </extension>

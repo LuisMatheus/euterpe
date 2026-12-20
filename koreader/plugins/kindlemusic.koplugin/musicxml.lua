@@ -205,6 +205,7 @@ function M.parse(xml)
                             for i,m in ipairs(selected) do
                                 local sm=standard[part_index].measures[i]
                                 m.score_metadata=sm
+                                m.tab_tuning=sm.tunings[staff]
                                 for _,event in ipairs(m.events) do
                                     event.written_pitch=scorexml.tab_written_pitch(event,sm,staff)
                                     for _,source in ipairs(sm.events) do

@@ -37,3 +37,19 @@ assert(p.step=="G" and p.octave==3 and p.alter==0)
 local sm=staff.read(parser._parse(music))
 assert(sm[1].measures[2].clefs[1].sign=="C")
 print("Partitura, claves, cifra, andamento, ligadura e afinação alternativa passaram")
+
+local labels={}
+for string_number=1,6 do labels[string_number]=staff.string_name(nil,string_number) end
+assert(table.concat(labels," ")=="e B G D A E")
+assert(staff.string_name(ts.measures[1].tab_tuning,6)=="D")
+assert(staff.string_name(ts.measures[1].tab_tuning,1)=="e")
+
+local retuned=tab:gsub("</measure></part>", [[</measure><measure number="2">
+<attributes><staff-details><staff-tuning line="1"><tuning-step>E</tuning-step><tuning-alter>-1</tuning-alter><tuning-octave>2</tuning-octave></staff-tuning></staff-details></attributes>
+<note><duration>1</duration><notations><technical><string>6</string><fret>0</fret></technical></notations></note>
+</measure></part>]])
+local changed=assert(parser.parse(retuned))
+assert(staff.string_name(changed.measures[2].tab_tuning,6)=="E♭")
+local pages=require("layout").paginate(changed,1264,1680,28,false,"both")
+assert(#pages[1]==2 and pages[1][2][1].measure==2)
+print("Nomes das cordas, bemol e quebra ao mudar a afinação passaram")

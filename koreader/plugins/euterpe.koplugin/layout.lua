@@ -4,7 +4,8 @@ local rhythm=require("rhythm")
 local scorexml=require("scorexml")
 local staff_position=scorexml.position
 local M = {}
-function M.paginate(score, width, height, font, show_rhythm, mode, measure_annotation)
+function M.paginate(score, width, height, font, show_rhythm, mode, measure_annotation, options)
+    options=options or {}
     local max_fifths=0
     if mode=="both" or mode=="score" then
         for _,m in ipairs(score.measures) do
@@ -34,7 +35,8 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
     local top_space=font*2.7+staff_space
     local rhythm_space=show_rhythm~=false and math.max(1,#voices)*font*1.7 or 0
     local ring_space=has_tab and #(score.ring_spans or {})>0 and font*.65 or 0
-    local lineheight = (has_tab and gap*5 or 0) + top_space + rhythm_space + ring_space + font
+    local string_count=score.string_count or 6
+    local lineheight = (has_tab and gap*(string_count-1) or 0) + top_space + rhythm_space + ring_space + font
     local pages, lines, line, used, page_height = {}, {}, {}, 0, 0
     local tempos, previous_tempo={},nil
     local beats={whole="𝅝",half="𝅗𝅥",quarter="♩",eighth="♪",["16th"]="𝅘𝅥𝅯",["32nd"]="𝅘𝅥𝅰"}
@@ -127,9 +129,10 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
             offset=offset+fragment.width*scale
         end
         local verse_set={}
-        if has_tab then
+        if has_tab or has_score then
             for _,fragment in ipairs(line) do for _,group in ipairs(fragment.groups) do
                 for _,note in ipairs(group.notes) do for _,lyric in ipairs(note.lyrics or {}) do verse_set[lyric.verse]=true end end
+                for _,lyric in ipairs(group.vocal_lyrics or {}) do verse_set[lyric.verse]=true end
             end end
         end
         line.lyric_verses={}
@@ -140,13 +143,15 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
             return a<b
         end)
         local lyric_height=#line.lyric_verses*font*.9
-        local row_height=lineheight+upper+lower+annotation_height+lyric_height
-        local usable=height-font*(has_score and 8.7 or 10)
+        local row_height=lineheight+upper+lower+annotation_height+lyric_height+font*((options.spacing or 100)-100)/100
+        local usable=height-font*(has_score and 8.7 or 10)-(options.top or 0)-(options.bottom or 0)
         if #lines>0 and page_height+row_height>usable then
             pages[#pages+1]=lines
             lines,page_height={},0
         end
-        line.y=page_height+upper+lower+annotation_height
+        line.y_offset=upper+lower+annotation_height
+        line.row_height=row_height
+        line.y=page_height+line.y_offset
         line.staff_lower=lower
         line.staff_upper=upper
         line.annotation_height=annotation_height
@@ -159,7 +164,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
         rhythm.infer(m)
         if has_tab then
             local strings={}
-            for string_number=1,6 do strings[string_number]=scorexml.string_name(m.tab_tuning,string_number) end
+            for string_number=1,string_count do strings[string_number]=scorexml.string_name(m.tab_tuning,string_number) end
             local tuning=table.concat(strings," ")
             if previous_tuning and tuning~=previous_tuning then pushline() end
             previous_tuning=tuning
@@ -183,6 +188,19 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
             if not group then group={time=rest.time, notes={}, rests={}}; bytime[rest.time]=group; groups[#groups+1]=group end
             group.rests[#group.rests+1]=rest
         end
+        if has_tab and options.lyrics~=false then
+            for _,entry in ipairs(m.vocal_lyrics or {}) do
+                local group=bytime[entry.time]
+                if not group then group={time=entry.time,notes={},rests={}}; bytime[entry.time]=group; groups[#groups+1]=group end
+                local exists=false
+                for _,note in ipairs(group.notes) do for _,lyric in ipairs(note.lyrics or {}) do
+                    if lyric.verse==entry.lyric.verse then exists=true end
+                end end
+                group.vocal_lyrics=group.vocal_lyrics or {}
+                for _,lyric in ipairs(group.vocal_lyrics) do if lyric.verse==entry.lyric.verse then exists=true end end
+                if not exists then group.vocal_lyrics[#group.vocal_lyrics+1]=entry.lyric end
+            end
+        end
         table.sort(groups, function(a,b) return a.time<b.time end)
         for _,group in ipairs(groups) do
             local count=#notation.collect_bends(group.notes)
@@ -193,7 +211,8 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
                 if note.parenthesized or note.tie_continuation then extra=font*.45; break end
             end
             group.advance=font*((has_score and 1.65 or 2.25)+math.max(0,count-1)*.95+chord_label)+extra+group.grace_width
-            if has_tab then
+            if has_tab or has_score then
+                for _,lyric in ipairs(group.vocal_lyrics or {}) do group.advance=math.max(group.advance,font*(.36*#lyric.text+1.1)+group.grace_width) end
                 for _,note in ipairs(group.notes) do for _,lyric in ipairs(note.lyrics or {}) do
                     group.advance=math.max(group.advance,font*(.36*#lyric.text+1.1)+group.grace_width)
                 end end
@@ -225,5 +244,23 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
     pushline()
     if #lines>0 then pages[#pages+1]=lines end
     return pages, {margin=margin,gap=gap,lineheight=lineheight,top_space=top_space,voices=voices,rhythm_space=rhythm_space,ring_space=ring_space,staff_space=staff_space,has_score=has_score,has_tab=has_tab,max_fifths=max_fifths}
+end
+function M.continuous(pages,usable_height)
+    local lines,windows={},{}
+    for _,page in ipairs(pages) do for _,line in ipairs(page) do lines[#lines+1]=line end end
+    for first=1,#lines do
+        local window,used={},0
+        for index=first,#lines do
+            local original=lines[index]
+            if #window>0 and used+original.row_height>usable_height then break end
+            local line={}
+            for key,value in pairs(original) do line[key]=value end
+            line.y=used+original.y_offset
+            window[#window+1]=line
+            used=used+original.row_height
+        end
+        windows[#windows+1]=window
+    end
+    return windows
 end
 return M

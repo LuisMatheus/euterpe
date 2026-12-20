@@ -24,3 +24,16 @@ local xml=[[<score-partwise><part id="P1"><measure number="1"><attributes><divis
 local pair=assert(parser.parse(xml))
 assert(pair.score_staff and pair.measures[1].events[1].lyrics[1].text=='Olá','letra da partitura pareada deve acompanhar a TAB')
 print('Sílabas, versos, TAB pareada e paginação passaram')
+local multi=[[<score-partwise><part-list><score-part id="voice"><part-name>Voz</part-name></score-part><score-part id="guitar"><part-name>Guitarra</part-name></score-part></part-list><part id="voice"><measure number="1"><attributes><divisions>1</divisions><clef><sign>G</sign></clef></attributes><note><rest/><duration>1</duration></note><note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><lyric><text>Olá</text></lyric></note></measure></part><part id="guitar"><measure number="1"><attributes><divisions>1</divisions><clef><sign>TAB</sign></clef></attributes><note><duration>2</duration><notations><technical><string>1</string><fret>0</fret></technical></notations></note></measure></part></score-partwise>]]
+local vocal=notation.prepare(assert(parser.parse(multi,'guitar')))
+assert(vocal.measures[1].vocal_lyrics[1].time==1)
+local pages=layout.paginate(vocal,1264,1680,28,false,'tab',nil,{lyrics=true})
+local group=pages[1][1][1].groups[2]
+assert(group.time==1 and group.vocal_lyrics[1].text=='Olá' and #group.notes==0)
+local hidden=layout.paginate(vocal,1264,1680,28,false,'tab',nil,{lyrics=false})
+assert(#hidden[1][1][1].groups==1)
+print('Letra de outra parte alinhada e ocultação passaram')
+local tempo_voice=multi:gsub('<part id="voice"><measure number="1">','<part id="voice"><measure number="1"><sound tempo="110"/>')
+local combined=assert(parser.parse(tempo_voice,'guitar'))
+assert(combined.measures[1].score_metadata.directions[1].tempo==110)
+print('Andamento compartilhado entre partes passou')

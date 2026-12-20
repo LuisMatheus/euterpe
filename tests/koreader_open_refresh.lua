@@ -18,7 +18,7 @@ for _,flash in ipairs({true,false}) do
  app:library()
  UIManager:forceRePaint()
  local menu=UIManager._window_stack[#UIManager._window_stack].widget
- local item=assert(menu.item_group[1])
+ local item=assert(menu.item_group[2])
  local d=assert(item[1].dimen)
  regions={}
  item:onTapSelect(nil,{pos={x=d.x+d.w/2,y=d.y+d.h/2}})

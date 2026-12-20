@@ -86,13 +86,19 @@ local tuning_accidental={[-2]="𝄫",[-1]="♭",[0]="",[1]="♯",[2]="𝄪"}
 
 function M.string_name(tuning, string_number)
     local pitch=tuning and tuning.spellings[string_number]
-    if not pitch then return standard_strings[string_number] end
+    if not pitch then
+        local defaults = { [4]={"G","D","A","E"}, [5]={"G","D","A","E","B"}, [6]=standard_strings }
+        return (defaults[tuning and tuning.count or 6] or standard_strings)[string_number] or "?"
+    end
     if string_number==1 and pitch.step=="E" and pitch.alter==0 then return "e" end
     return pitch.step..(tuning_accidental[pitch.alter] or string.format("(%+g)",pitch.alter))
 end
 
 local function tuning_data(details,prior)
-    local t=copy(prior or {[1]=64,[2]=59,[3]=55,[4]=50,[5]=45,[6]=40,capo=0})
+    local count=num(details,"staff-lines",prior and prior.count or 6)
+    local defaults={ [4]={43,38,33,28}, [5]={43,38,33,28,23}, [6]={64,59,55,50,45,40} }
+    local t=copy(prior and prior.count==count and prior or defaults[count] or defaults[6])
+    t.count=count; t.capo=t.capo or 0
     t.spellings=copy(t.spellings or {})
     local capo=num(details,"capo")
     if capo then t.capo=capo end
@@ -100,10 +106,10 @@ local function tuning_data(details,prior)
         local line=tonumber(n.attr.line)
         local step=val(n,"tuning-step")
         local octave=num(n,"tuning-octave")
-        if line and line%1==0 and line>=1 and line<=6 and pitchclass[step] and octave then
+        if line and line%1==0 and line>=1 and line<=count and pitchclass[step] and octave then
             local alter=num(n,"tuning-alter",0)
-            t[7-line]=(octave+1)*12+pitchclass[step]+alter
-            t.spellings[7-line]={step=step,alter=alter}
+            t[count+1-line]=(octave+1)*12+pitchclass[step]+alter
+            t.spellings[count+1-line]={step=step,alter=alter}
         end
     end
     return t
@@ -200,6 +206,7 @@ function M.read(doc)
                     local d={time=cursor+num(item,"offset",0)/divisions,staff=num(item,"staff",1),dashes={},words_list={}}
                     local sound=one(item,"sound")
                     d.tempo=sound and tonumber(sound.attr.tempo)
+                    if sound and (sound.attr.dacapo or sound.attr.dalsegno or sound.attr.tocoda or sound.attr.fine) then m.unsupported_jump=true end
                     for _,kind in ipairs(all(item,"direction-type")) do
                         local metro=one(kind,"metronome")
                         if metro then d.beat_unit=val(metro,"beat-unit"); d.beat_dots=#all(metro,"beat-unit-dot"); d.tempo=num(metro,"per-minute",d.tempo) end
@@ -231,13 +238,16 @@ function M.read(doc)
                     m.directions[#m.directions+1]=d
                 elseif item.name=="sound" then
                     local tempo=tonumber(item.attr.tempo)
+                    if item.attr.dacapo or item.attr.dalsegno or item.attr.tocoda or item.attr.fine then m.unsupported_jump=true end
                     if tempo and tempo>0 then m.directions[#m.directions+1]={time=cursor,staff=1,dashes={},words_list={},tempo=tempo} end
                 elseif item.name=="barline" then
                     m.barlines=m.barlines or {}
                     local repeat_sign=one(item,"repeat")
                     m.barlines[#m.barlines+1]={location=item.attr.location or "right",
                         style=val(item,"bar-style"),repeat_direction=repeat_sign and repeat_sign.attr.direction,
-                        ending=one(item,"ending") and one(item,"ending").attr.number}
+                        ending=one(item,"ending") and one(item,"ending").attr.number,
+                        ending_type=one(item,"ending") and one(item,"ending").attr.type,
+                        repeat_times=repeat_sign and tonumber(repeat_sign.attr.times)}
                 elseif item.name=="harmony" then
                     local root=one(item,"root")
                     local bass=one(item,"bass")

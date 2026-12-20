@@ -4,6 +4,7 @@ local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
 local TouchMenu = require("ui/widget/touchmenu")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local BottomContainer = require("ui/widget/container/bottomcontainer")
 local InfoMessage = require("ui/widget/infomessage")
 local TextWidget = require("ui/widget/textwidget")
 local Font = require("ui/font")
@@ -23,6 +24,8 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local RenderText = require("ui/rendertext")
 local Event = require("ui/event")
 local Screensaver = require("ui/screensaver")
+local songstate = require("songstate")
+local timing = require("timing")
 
 local Screen = Device.screen
 local MUSIC_DIR = os.getenv("EUTERPE_DIR") or "/mnt/us/Euterpe"
@@ -98,6 +101,7 @@ function Viewer:init()
     if not self.score.is_tab then self.mode="score" end
     self.show_rhythm=self.mode=="tab_rhythm"
     self.page=1
+    self.reading_options=G_reader_settings:readSetting("euterpe_reading_options") or {spacing=100,top=0,bottom=0}
     self:repaginate()
     self:registerTouchZones({
         {id="euterpe_menu_tap", ges="tap", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
@@ -110,7 +114,18 @@ function Viewer:init()
         {id="euterpe_larger", ges="tap", screen_zone={ratio_x=.6,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:resize(1); return true end},
         {id="km_prev_footer", ges="tap", screen_zone={ratio_x=0,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:turn(-1); return true end},
         {id="km_next_footer", ges="tap", screen_zone={ratio_x=.8,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:turn(1); return true end},
-        {id="euterpe_footer_center", ges="tap", screen_zone={ratio_x=.4,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() return true end},
+        {id="euterpe_footer_center", ges="tap", screen_zone={ratio_x=.4,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() return self:showSettings() end},
+        {id="euterpe_settings_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=.92,ratio_w=1,ratio_h=.08}, handler=function(ges) if ges.direction=="north" then return self:showSettings() end end},
+        {id="euterpe_continuous_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=1,ratio_h=.83}, handler=function(ges)
+            if self.reading_options.continuous and (ges.direction=="north" or ges.direction=="south") then self:turn(ges.direction=="north" and 1 or -1); return true end
+        end},
+        {id="euterpe_bookmark_hold", ges="hold", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=1,ratio_h=.83}, handler=function(ges)
+            for _,region in ipairs(self.bookmark_regions or {}) do
+                if ges.pos.x>=region.x1 and ges.pos.x<region.x2 and ges.pos.y>=region.y1 and ges.pos.y<region.y2 then
+                    self:pauseAutoturn(); self:addBookmark(region.measure,region.time); return true
+                end
+            end
+        end},
         {id="km_prev", ges="tap", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=.35,ratio_h=.83},
             handler=function() self:turn(-1); return true end},
         {id="km_next", ges="tap", screen_zone={ratio_x=.35,ratio_y=.09,ratio_w=.65,ratio_h=.83},
@@ -118,6 +133,7 @@ function Viewer:init()
     })
 end
 function Viewer:showMenu()
+    self:pauseAutoturn()
     if self.menu_container then return true end
     local container=CenterContainer:new{covers_header=true,ignore="height",dimen=Screen:getSize()}
     local function close()
@@ -132,11 +148,98 @@ function Viewer:showMenu()
         {text="Legenda",callback=function() self:legend() end},
         {text="Exibição",callback=function() self:chooseMode() end},
         {text="Sair",callback=exit_app},
+        {text="Instrumentos",callback=function() self:chooseInstrument() end},
     }
     local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={entries},show_parent=container,close_callback=close}
     container[1]=menu
     self.menu_container=container
     UIManager:show(container)
+    return true
+end
+function Viewer:showSettings()
+    self:pauseAutoturn()
+    if self.settings_container then return true end
+    local container=BottomContainer:new{covers_footer=true,dimen=Screen:getSize()}
+    local function close()
+        if self.settings_container then UIManager:close(self.settings_container); self.settings_container=nil; UIManager:setDirty(self,"ui") end
+    end
+    local function adjust(key,title,minimum,maximum,step)
+        local SpinWidget=require("ui/widget/spinwidget")
+        UIManager:show(SpinWidget:new{
+            title_text=title,value=self.reading_options[key],value_min=minimum,value_max=maximum,value_step=step,
+            callback=function(widget)
+                local measure,time=self:anchor()
+                self.reading_options[key]=widget.value
+                G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options)
+                self:repaginate(measure,time); UIManager:setDirty(self,"ui")
+            end,
+        })
+    end
+    local common=require("ui/elements/common_settings_menu_table")
+    local reading={icon="appbar.pageview",
+        {text="Modo contínuo",checked_func=function() return self.reading_options.continuous==true end,callback=function()
+            local measure,time=self:anchor()
+            self.reading_options.continuous=not self.reading_options.continuous
+            G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options)
+            self:repaginate(measure,time); UIManager:setDirty(self,"ui")
+        end},
+        {text="Espaço entre linhas",callback=function() adjust("spacing","Espaço entre linhas (%)",50,200,10) end},
+        {text="Margem superior",callback=function() adjust("top","Margem superior",0,200,10) end},
+        {text="Margem inferior",callback=function() adjust("bottom","Margem inferior",0,200,10) end},
+        {text="Letra vocal",checked_func=function() return self.reading_options.lyrics~=false end,callback=function()
+            local measure,time=self:anchor(); self.reading_options.lyrics=self.reading_options.lyrics==false
+            G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options)
+            self:repaginate(measure,time); UIManager:setDirty(self,"ui")
+        end},
+        {text="Restaurar padrões de leitura",callback=function()
+            local measure,time=self:anchor()
+            self.reading_options={spacing=100,top=0,bottom=0}
+            G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options)
+            self:repaginate(measure,time); UIManager:setDirty(self,"ui")
+        end},
+    }
+    local rotations={text="Orientação",sub_item_table={}}
+    local modes=require("ui/data/optionsutil")
+    for i, mode in ipairs(modes.rotation_modes) do
+        rotations.sub_item_table[#rotations.sub_item_table+1]={
+            text=modes.rotation_labels[i],radio=true,
+            checked_func=function() return Screen:getRotationMode()==mode end,
+            callback=function()
+                local measure,time=self:anchor()
+                UIManager:broadcastEvent(Event:new("SetRotationMode",mode))
+                UIManager:nextTick(function()
+                    self.dimen=Geom:new{x=0,y=0,w=Screen:getWidth(),h=Screen:getHeight()}
+                    self:updateTouchZonesOnScreenResize(self.dimen)
+                    self:repaginate(measure,time)
+                    close(); UIManager:setDirty("all","full")
+                end)
+            end,
+        }
+    end
+    local bookmarks={icon="bookmark",
+        {text="Adicionar marcador",callback=function() self:addBookmark() end},
+        {text="Marcadores",callback=function() self:showBookmarks() end},
+    }
+    local screen={icon="appbar.settings",
+        rotations,common.screen_dpi,common.screen_eink_opt,common.night_mode,
+    }
+    if common.frontlight then table.insert(screen,1,common.frontlight) end
+    local automatic={icon="appbar.navigation",
+        {text="Iniciar virada automática",callback=function() close(); self:startAutoturn() end},
+        {text="Pausar virada",callback=function() self:pauseAutoturn(); close() end},
+        {text="BPM manual",callback=function()
+            local SpinWidget=require("ui/widget/spinwidget")
+            UIManager:show(SpinWidget:new{title_text="BPM manual",value=self.reading_options.bpm or 120,value_min=20,value_max=400,value_step=1,
+                callback=function(widget) self.reading_options.bpm=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
+        end},
+        {text="Compasso de preparo",callback=function()
+            local SpinWidget=require("ui/widget/spinwidget")
+            UIManager:show(SpinWidget:new{title_text="Compassos de preparo",value=self.reading_options.count_in or 1,value_min=0,value_max=2,value_step=1,
+                callback=function(widget) self.reading_options.count_in=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
+        end},
+    }
+    local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={reading,screen,bookmarks,automatic},show_parent=container,close_callback=close}
+    container[1]=menu; self.settings_container=container; UIManager:show(container)
     return true
 end
 function Viewer:repaginate(measure, time)
@@ -146,7 +249,11 @@ function Viewer:repaginate(measure, time)
         box:free()
         return height
     end
-    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm, self.mode, measure_annotation)
+    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm, self.mode, measure_annotation,self.reading_options)
+    if self.reading_options.continuous then
+        local usable=self.dimen.h-self.font*(self.metrics.has_score and 8.7 or 10)-(self.reading_options.top or 0)-(self.reading_options.bottom or 0)
+        self.pages=layout.continuous(self.pages,usable)
+    end
     self.page=math.max(1,math.min(self.page,#self.pages))
     if measure then
         for i,page in ipairs(self.pages) do
@@ -168,6 +275,7 @@ function Viewer:anchor()
     return fragment and fragment.measure, fragment and fragment.groups[1] and fragment.groups[1].time
 end
 function Viewer:resize(direction)
+    self:pauseAutoturn()
     local measure,time=self:anchor()
     self.font=math.max(self.minfont,math.min(self.maxfont,self.font+direction*Screen:scaleBySize(2)))
     G_reader_settings:saveSetting("euterpe_font",self.font)
@@ -205,17 +313,140 @@ function Viewer:chooseMode()
     dialog=Menu:new{title="Exibição",width=Screen:getWidth(),item_table=entries}
     UIManager:show(dialog)
 end
+function Viewer:chooseInstrument()
+    self:pauseAutoturn()
+    local parts, problem = parser.parts(self.xml)
+    if not parts or #parts == 0 then
+        UIManager:show(InfoMessage:new{text=problem or "Nenhum instrumento compatível."})
+        return
+    end
+    local items, dialog = {}, nil
+    for _, part in ipairs(parts) do
+        items[#items+1]={text=part.name..(part.id==self.score.part_id and " ✓" or ""),callback=function()
+            local score, err=parser.parse(self.xml,part.id)
+            if not score then UIManager:show(InfoMessage:new{text=err}); return end
+            local measure,time=self:anchor()
+            UIManager:close(dialog)
+            self.score=notation.prepare(score)
+            local state=songstate.get(self.path); state.instrument=part.id; songstate.put(self.path,state)
+            if not self.score.is_tab then self.mode="score"
+            else self.mode=G_reader_settings:readSetting("euterpe_mode") or "tab_rhythm" end
+            self.show_rhythm=self.mode=="tab_rhythm"
+            self:repaginate(measure,time)
+            UIManager:setDirty(self,"ui")
+        end}
+    end
+    dialog=Menu:new{title="Instrumentos",width=Screen:getWidth(),item_table=items}
+    UIManager:show(dialog)
+end
+function Viewer:editBookmark(mark,done)
+    local InputDialog=require("ui/widget/inputdialog")
+    local dialog
+    dialog=InputDialog:new{title="Nome do marcador",input=mark.name or "",buttons={{{text="Cancelar",callback=function() UIManager:close(dialog) end},{text="Salvar",is_enter_default=true,callback=function()
+        local name=dialog:getInputText():match("^%s*(.-)%s*$")
+        mark.name=name~="" and name or ("Compasso "..tostring(mark.measure))
+        UIManager:close(dialog); done()
+    end}}}}
+    UIManager:show(dialog); dialog:onShowKeyboard()
+end
+function Viewer:addBookmark(measure,time)
+    if not measure then measure,time=self:anchor() end
+    if not measure then return end
+    local mark={measure=measure,time=time or 0,name="Compasso "..tostring(measure)}
+    self:editBookmark(mark,function()
+        local state=songstate.get(self.path); state.bookmarks=state.bookmarks or {}
+        state.bookmarks[#state.bookmarks+1]=mark; songstate.put(self.path,state)
+    end)
+end
+function Viewer:showBookmarks()
+    local state=songstate.get(self.path)
+    local bookmarks=state.bookmarks or {}
+    if #bookmarks==0 then UIManager:show(InfoMessage:new{text="Nenhum marcador nesta música."}); return end
+    local items,menu={},nil
+    for index,mark in ipairs(bookmarks) do
+        items[#items+1]={text=mark.name.."  ·  "..tostring(mark.measure),callback=function()
+            UIManager:close(menu); self:repaginate(mark.measure,mark.time); UIManager:setDirty(self,"ui")
+        end,bookmark_index=index}
+    end
+    menu=Menu:new{title="Marcadores",width=Screen:getWidth(),item_table=items}
+    menu.onMenuHold=function(_,item)
+        local mark=bookmarks[item.bookmark_index]
+        if not mark then return true end
+        local ButtonDialog=require("ui/widget/buttondialog")
+        local dialog
+        dialog=ButtonDialog:new{title=mark.name,buttons={
+            {{text="Renomear",callback=function() UIManager:close(dialog); self:editBookmark(mark,function() songstate.put(self.path,state); UIManager:close(menu); self:showBookmarks() end) end}},
+            {{text="Excluir",callback=function() UIManager:close(dialog); table.remove(bookmarks,item.bookmark_index); songstate.put(self.path,state); UIManager:close(menu); self:showBookmarks() end}},
+            {{text="Cancelar",callback=function() UIManager:close(dialog) end}},
+        }}
+        UIManager:show(dialog); return true
+    end
+    UIManager:show(menu)
+end
 function Viewer:legend()
     UIManager:show(TextViewer:new{
         title="Legenda — Euterpe",
         text="Π  Palhetada para baixo\nV  Palhetada para cima\nT ou +  Tapping\n\n5 / 7  Slide ascendente\n7 \\ 5  Slide descendente\nH  Hammer-on\nP  Pull-off\nArco  Ligadura de duração\n\n↑  Bend; ½ equivale a um semitom\n↓  Release\nEm acordes, o número pequeno ao lado da seta indica a corda.\n~  Vibrato\n〈12〉  Harmônico natural\nA.H.  Harmônico artificial\nX  Nota abafada\nP.M. — Palm mute\n\nRitmo abaixo das cordas mostra hastes, barras, pausas, pontos e tercinas. Toque em Exibição para escolher o modo.",
     })
 end
+function Viewer:pauseAutoturn()
+    if self.autoturn_task then UIManager:unschedule(self.autoturn_task); self.autoturn_task=nil end
+    self.autoturn_active=false
+end
+function Viewer:onSuspend() self:pauseAutoturn() end
+function Viewer:onCloseWidget() self:pauseAutoturn() end
+function Viewer:startAutoturn(accepted_jumps)
+    self:pauseAutoturn()
+    if not accepted_jumps then
+        for _,measure in ipairs(self.score.measures) do
+            if measure.score_metadata and measure.score_metadata.unsupported_jump then
+                local ConfirmBox=require("ui/widget/confirmbox")
+                UIManager:show(ConfirmBox:new{text="Esta música contém saltos musicais complexos. A virada automática seguirá a ordem escrita nesses trechos.",ok_text="Iniciar",ok_callback=function() self:startAutoturn(true) end})
+                return
+            end
+        end
+    end
+    local steps,problem=timing.steps(self.score.measures,self.pages,self.reading_options.bpm,self.reading_options.continuous)
+    if not steps then UIManager:show(InfoMessage:new{text=problem}); return end
+    local measure,time=self:anchor()
+    local first
+    for i,step in ipairs(steps) do if step.measure==measure and step.time==(time or 0) then first=i; break end end
+    if not first then for i,step in ipairs(steps) do if step.measure==measure then first=i; break end end end
+    if not first then UIManager:show(InfoMessage:new{text="Não foi possível localizar o trecho."}); return end
+    local step=steps[first]
+    local bpm=step and (timing.tempo({tempo=step.bpm}) or self.reading_options.bpm)
+    local measure_data=self.score.measures[measure]
+    local meta=measure_data.score_metadata or {}
+    for _,direction in ipairs(meta.directions or {}) do
+        if (direction.time or 0)<=step.time and timing.tempo(direction) then bpm=timing.tempo(direction) end
+    end
+    local meter=measure_data.time_signature
+    local beats=meter and tonumber(meter.beats) and tonumber(meter.beat_type) and tonumber(meter.beats)*4/tonumber(meter.beat_type) or 4
+    local count=self.reading_options.count_in
+    if count==nil then count=1 end
+    local delay=(bpm and bpm>0) and count*beats*60/bpm or 0
+    local index=first
+    self.autoturn_active=true
+    local function advance()
+        if not self.autoturn_active then return end
+        local current=steps[index]
+        if not current then self:pauseAutoturn(); UIManager:setDirty(self,"ui"); return end
+        if self.page~=current.page then self.page=current.page; UIManager:setDirty(self,"ui") end
+        index=index+1
+        self.autoturn_task=advance
+        UIManager:scheduleIn(math.max(.01,current.seconds),advance)
+    end
+    self.autoturn_task=advance
+    UIManager:scheduleIn(delay,advance)
+    UIManager:setDirty(self,"ui")
+end
 function Viewer:turn(direction)
+    self:pauseAutoturn()
     local page=math.max(1,math.min(#self.pages,self.page+direction))
     if page~=self.page then self.page=page; UIManager:setDirty(self,"ui") end
 end
 function Viewer:onClose()
+    self:pauseAutoturn()
     if active_viewer==self then active_viewer=nil end
     UIManager:close(self)
     UIManager:setDirty(nil,"ui")
@@ -228,7 +459,11 @@ function Viewer:paintTo(bb,x,y)
     local header=Screen:scaleBySize(11)
     text(bb,"☰ Menu",header,x+10,y+10,w*.3)
     text(bb,self.score.title,math.floor(f*.9),x+metrics.margin,y+f*2,w-2*metrics.margin)
-    local top=y+f*4.8+metrics.top_space
+    if self.score.part_name and self.score.part_name~="" then
+        text(bb,self.score.part_name,math.floor(f*.55),x+metrics.margin,y+f*3.2,w-2*metrics.margin)
+    end
+    self.bookmark_regions={}
+    local top=y+f*4.8+metrics.top_space+(self.reading_options.top or 0)
     for _,line in ipairs(self.pages[self.page] or {}) do
         local ly=top+line.y
         local lineleft=x+metrics.margin
@@ -246,7 +481,7 @@ function Viewer:paintTo(bb,x,y)
         local lineright=lineleft+linelength
         if metrics.has_tab then
             local tuning=self.score.measures[line[1].measure].tab_tuning
-            for string_number=1,6 do
+            for string_number=1,(self.score.string_count or 6) do
                 local string_y=ly+(string_number-1)*metrics.gap
                 bb:paintRect(math.floor(lineleft),math.floor(string_y),math.floor(linelength),2,BB.COLOR_BLACK)
                 local label=TextWidget:new{
@@ -263,8 +498,12 @@ function Viewer:paintTo(bb,x,y)
         local positions, groups, boundaries={}, {}, {}
         for _,part in ipairs(line) do
             local pw=part.width*scale
+            self.bookmark_regions[#self.bookmark_regions+1]={x1=px,x2=px+pw,
+                y1=ly-(metrics.has_score and f*6 or f*.8),
+                y2=ly+(metrics.has_tab and ((self.score.string_count or 6)-1)*metrics.gap+f or f),
+                measure=part.measure,time=part.start_time or 0}
             boundaries[#boundaries+1]={x=px,measure=part.measure,side="left",first=part.first}
-            if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
+            if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(((self.score.string_count or 6)-1)*metrics.gap),BB.COLOR_BLACK) end
             if part.first then
                 text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*7.3-line.staff_lower-(metrics.has_tab and line.annotation_height or 0)) or (ly-f*2.65),pw-8)
                 local m=self.score.measures[part.measure]
@@ -273,7 +512,7 @@ function Viewer:paintTo(bb,x,y)
                         local widget=TextWidget:new{text=tostring(digit),face=face(f*1.9),padding=0,fgcolor=BB.COLOR_BLACK}
                         local size=widget:getSize()
                         local tx=math.floor(px+part.meter_width/2-size.w/2)
-                        local ty=math.floor(ly+(i==1 and 1.25 or 3.75)*metrics.gap-size.h/2)
+                        local ty=math.floor(ly+(i==1 and .25 or .75)*((self.score.string_count or 6)-1)*metrics.gap-size.h/2)
                         bb:paintRect(tx-2,ty,math.ceil(size.w+4),math.ceil(size.h),BB.COLOR_WHITE)
                         widget:paintTo(bb,tx,ty)
                         widget:free()
@@ -315,7 +554,7 @@ function Viewer:paintTo(bb,x,y)
             px=px+pw
             if part.last then
                 boundaries[#boundaries+1]={x=px-2,measure=part.measure,side="right",last=part.last}
-                if metrics.has_tab then bb:paintRect(math.floor(px-2),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
+                if metrics.has_tab then bb:paintRect(math.floor(px-2),math.floor(ly),2,math.floor(((self.score.string_count or 6)-1)*metrics.gap),BB.COLOR_BLACK) end
             end
         end
         if metrics.has_score then
@@ -352,7 +591,7 @@ function Viewer:paintTo(bb,x,y)
         for _,ring in ipairs(self.score.ring_spans or {}) do
             local sx,ex=symbols.interval(groups,ring,lineleft,lineright)
             if sx then
-                local baseline=ly+5*metrics.gap+metrics.rhythm_space+f*.5
+                local baseline=ly+((self.score.string_count or 6)-1)*metrics.gap+metrics.rhythm_space+f*.5
                 text(bb,"let ring",f*.4,sx,baseline-f*.35)
                 symbols.dashed(bb,sx+f*1.5,ex,baseline,f)
             end
@@ -419,7 +658,7 @@ function Viewer:paintTo(bb,x,y)
                 for vi,voice in ipairs(metrics.voices) do
                     local entry=byvoice[voice]
                     if entry then
-                        local ry=ly+5*metrics.gap+f*.30+(vi-1)*f*1.7
+                        local ry=ly+((self.score.string_count or 6)-1)*metrics.gap+f*.30+(vi-1)*f*1.7
                         if #metrics.voices>1 then text(bb,voice,f*.32,gx-f*.55,ry,f*.45) end
                         local tm=entry.rhythm
                         local show_tuplet=true
@@ -459,12 +698,16 @@ function Viewer:paintTo(bb,x,y)
             local by=beam.y+f*.70-(level-1)*f*.12
             symbols.line(bb,beam.x,by,math.min(lineright,beam.x+f*.4),by,math.max(2,f*.08))
         end
+        end -- tablature
         local verse_rows={}
         for i,verse in ipairs(line.lyric_verses or {}) do verse_rows[verse]=i end
         for _,point in ipairs(groups) do
             local drawn={}
             if not point.group.is_grace then
-                for _,note in ipairs(point.group.notes) do
+                local sources={}
+                for _,note in ipairs(point.group.notes) do sources[#sources+1]=note end
+                sources[#sources+1]={lyrics=point.group.vocal_lyrics or {}}
+                for _,note in ipairs(sources) do
                     for _,lyric in ipairs(note.lyrics or {}) do
                         local row=verse_rows[lyric.verse]
                         if row and not drawn[lyric.verse] then
@@ -472,7 +715,7 @@ function Viewer:paintTo(bb,x,y)
                             local widget=TextWidget:new{text=label,face=face(f*.55),padding=0,fgcolor=BB.COLOR_BLACK}
                             local size=widget:getSize()
                             local lx=math.max(lineleft,math.min(lineright-size.w,point.x-size.w/2))
-                            local baseline=ly+5*metrics.gap+metrics.rhythm_space+metrics.ring_space+f*.3+(row-1)*f*.9
+                            local baseline=(metrics.has_tab and (ly+((self.score.string_count or 6)-1)*metrics.gap+metrics.rhythm_space+metrics.ring_space+f*.3) or (ly-f*2.5))+(row-1)*f*.9
                             widget:paintTo(bb,math.floor(lx),math.floor(baseline))
                             widget:free()
                             drawn[lyric.verse]=true
@@ -481,12 +724,11 @@ function Viewer:paintTo(bb,x,y)
                 end
             end
         end
-        end -- tablature
     end
     text(bb,"‹",header,x+metrics.margin,y+h-f*1.4)
     text(bb,"A−",header,x+w*.25,y+h-f*1.4,nil,self.font<=self.minfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
     text(bb,"A+",header,x+w*.68,y+h-f*1.4,nil,self.font>=self.maxfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
-    text(bb,self.page.." / "..#self.pages,header,x+w*.46,y+h-f*1.4)
+    text(bb,(self.autoturn_active and "▶ " or "")..self.page.." / "..#self.pages,header,x+w*.46,y+h-f*1.4)
     text(bb,"›",header,x+w-metrics.margin-header,y+h-f*1.4)
 end
 
@@ -505,36 +747,18 @@ end
 function App:open(path)
     local data,err=readfile(path)
     if not data then message("Não foi possível abrir o arquivo.\n"..tostring(err)); return end
-    local score,problem=parser.parse(data)
+    local state=songstate.get(path)
+    local score,problem=parser.parse(data,state.instrument)
+    if not score and state.instrument then score,problem=parser.parse(data) end
     if not score then message("Não foi possível ler a música.\n"..tostring(problem)); return end
-    local viewer=Viewer:new{score=notation.prepare(score)}
+    local viewer=Viewer:new{score=notation.prepare(score),xml=data,path=path}
     active_viewer=viewer
     UIManager:show(viewer,"ui",viewer.dimen)
 end
 function App:library()
     session_active=true
     if Screensaver.setup~=euterpe_setup then original_setup=Screensaver.setup; Screensaver.setup=euterpe_setup end
-    local items={}
-    local ok, iter, dir=pcall(lfs.dir,MUSIC_DIR)
-    if ok and iter then
-        for name in iter,dir do
-            local lower=name:lower()
-            if lower:match("%.musicxml$") or lower:match("%.xml$") or lower:match("%.mxl$") then
-                local path=MUSIC_DIR.."/"..name
-                if lfs.attributes(path,"mode")=="file" then
-                    items[#items+1]={text=name,callback=function() self:open(path) end}
-                end
-            end
-        end
-    end
-    table.sort(items,function(a,b) return a.text:lower()<b.text:lower() end)
-    if #items==0 then stop_session(); message("Nenhuma música encontrada. Copie arquivos MusicXML para a pasta Euterpe."); return end
-    items[#items+1]={text="Sair",callback=exit_app}
-    local library=Menu:new{title="Euterpe — Biblioteca",width=Screen:getWidth(),item_table=items}
-    local parent_on_close=library.onCloseWidget
-    library.onCloseWidget=function(widget) if active_library==widget then active_library=nil end; stop_session(); parent_on_close(widget) end
-    active_library=library
-    UIManager:show(library)
+    active_library=require('libraryui').show(MUSIC_DIR,function(path) self:open(path) end,exit_app,function() active_library=nil;stop_session() end)
 end
 function App:init()
     self.ui.menu:registerToMainMenu(self)

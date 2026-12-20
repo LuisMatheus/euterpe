@@ -19,7 +19,7 @@ end
 UIManager:show(host:new{})
 app:library()
 library=UIManager._window_stack[#UIManager._window_stack].widget
-local item=library.item_table[1]
+local item=library.item_table[2]
 item.callback()
 viewer=UIManager._window_stack[#UIManager._window_stack].widget
 assert(count==0)

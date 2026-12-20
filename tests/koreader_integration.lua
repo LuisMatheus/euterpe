@@ -19,7 +19,7 @@ app:library()
 assert(shown and shown.title == "Euterpe — Biblioteca")
 local item
 for _, candidate in ipairs(shown.item_table) do
-    if candidate.text == "Estudo em Mi menor.musicxml" then item = candidate end
+    if candidate.entry and candidate.entry.name == "Estudo em Mi menor.musicxml" then item = candidate end
 end
 assert(item and item.callback, "a demonstração não aparece na biblioteca")
 item.callback()

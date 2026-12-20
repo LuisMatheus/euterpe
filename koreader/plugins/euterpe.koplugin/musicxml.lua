@@ -99,12 +99,16 @@ local function rhythm_data(note)
         actual=number(tm,"actual-notes"), normal=number(tm,"normal-notes"),
         voice=value(note,"voice") or "1", grace=grace~=nil,grace_slash=grace and grace.attr.slash=="yes"}
 end
-function M.parse(xml)
+function M.parse(xml, selected_part)
     local ok, result = pcall(function()
         local doc = parse(xml)
         if doc.name ~= "score-partwise" then error("O arquivo precisa ser MusicXML score-partwise.") end
         local title = value(child(doc,"work"),"work-title") or value(doc,"movement-title") or "Sem título"
         local choices = {}
+        local part_names={}
+        for _,p in ipairs(children(child(doc,"part-list"),"score-part")) do
+            if p.attr.id then part_names[p.attr.id]=value(p,"part-name") end
+        end
         local standard = scorexml.read(doc)
         local part_index = 0
         local saw_tab = false
@@ -185,14 +189,17 @@ function M.parse(xml)
             for _,staff in ipairs(tabstaves) do staves[#staves+1]=staff end
             for _,staff in ipairs(fallbacks) do if not tabseen[staff] then staves[#staves+1]=staff end end
             for _,staff in ipairs(staves) do
-                if not staff_lines[staff] or staff_lines[staff]==6 then
+                if not staff_lines[staff] or (staff_lines[staff]>=4 and staff_lines[staff]<=6) then
                     local selected,found,problem={},false,nil
                     for _,m in ipairs(measures) do
                         local copy={}
                         for k,v in pairs(m) do copy[k]=v end
                         copy.events,copy.rests={},{}
                         for _,e in ipairs(m.events) do
-                            if e.staff==staff then copy.events[#copy.events+1]=e; found=true end
+                            if e.staff==staff then
+                                if e.string > (staff_lines[staff] or 6) then problem="Corda fora da tablatura no compasso "..m.number.."." end
+                                copy.events[#copy.events+1]=e; found=true
+                            end
                         end
                         for _,rest in ipairs(m.rests) do
                             if rest.staff==staff then copy.rests[#copy.rests+1]=rest end
@@ -230,18 +237,72 @@ function M.parse(xml)
                                     end
                                 end
                             end
-                            choices[#choices+1]={title=title,measures=selected,has_tab=not not tabseen[staff],is_tab=true,staff=staff,part_id=part.attr.id}
+                            choices[#choices+1]={title=title,measures=selected,has_tab=not not tabseen[staff],is_tab=true,staff=staff,part_id=part.attr.id,part_name=part_names[part.attr.id],string_count=staff_lines[staff] or 6}
                         end
                     end
                 end
             end
         end
-        for _, score in ipairs(choices) do
-            if score.has_tab then scorexml.match_tab(score,standard); return score end
+        if selected_part then
+            local filtered = {}
+            for _, score in ipairs(choices) do if score.part_id == selected_part then filtered[#filtered+1] = score end end
+            choices = filtered
+            saw_tab = false
         end
-        if choices[1] then scorexml.match_tab(choices[1],standard); return choices[1] end
+        local function attach_vocal(score)
+            -- Tempo indications may be present only in the first part of a score.
+            for mi,measure in ipairs(score.measures) do
+                local metadata=measure.score_metadata
+                if metadata then
+                    local times={}
+                    for _,direction in ipairs(metadata.directions or {}) do if direction.tempo then times[direction.time]=true end end
+                    for _,part in ipairs(standard) do
+                        local source=part.measures[mi]
+                        if source and source.number==measure.number then
+                            for _,direction in ipairs(source.directions or {}) do
+                                if direction.tempo and not times[direction.time] then
+                                    local copy={}
+                                    for key,value in pairs(direction) do copy[key]=value end
+                                    metadata.directions[#metadata.directions+1]=copy
+                                    times[direction.time]=true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            for _,part in ipairs(standard) do
+                if part.id~=score.part_id then
+                    local found=false
+                    for _,m in ipairs(part.measures) do
+                        for _,event in ipairs(m.events) do if #event.lyrics>0 then found=true; break end end
+                        if found then break end
+                    end
+                    if found then
+                        for mi,m in ipairs(score.measures) do
+                            local source=part.measures[mi]
+                            if source and source.number==m.number then
+                                m.vocal_lyrics={}
+                                for _,event in ipairs(source.events) do
+                                    for _,lyric in ipairs(event.lyrics) do
+                                        m.vocal_lyrics[#m.vocal_lyrics+1]={time=event.time,lyric=lyric}
+                                    end
+                                end
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+            return score
+        end
+        for _, score in ipairs(choices) do
+            if score.has_tab then scorexml.match_tab(score,standard); return attach_vocal(score) end
+        end
+        if choices[1] then scorexml.match_tab(choices[1],standard); return attach_vocal(choices[1]) end
         if not saw_tab then
             for _,part in ipairs(standard) do
+                if not selected_part or part.id == selected_part then
                 for _,staff in ipairs(part.order) do
                     local selected={}
                     for _,m in ipairs(part.measures) do
@@ -258,11 +319,31 @@ function M.parse(xml)
                         selected[#selected+1]={number=m.number,events=events,rests=rests,
                             directions=m.directions,duration=m.duration,time_signature=m.time_signature,time_change=m.time_change,score_metadata=m}
                     end
-                    if #selected>0 then return {title=title,measures=selected,staff=staff,is_tab=false} end
+                    if #selected>0 then return attach_vocal({title=title,measures=selected,staff=staff,is_tab=false,part_id=part.id,part_name=part_names[part.id]}) end
+                end
                 end
             end
         end
         error(first_error or "Nenhuma tablatura de seis cordas com corda e casa foi encontrada.")
+    end)
+    if ok then return result end
+    return nil, tostring(result):gsub("^.-:%d+: ", "")
+end
+function M.parts(xml)
+    local ok, result = pcall(function()
+        local doc = parse(xml)
+        if doc.name ~= "score-partwise" then error("O arquivo precisa ser MusicXML score-partwise.") end
+        local names, result = {}, {}
+        for _, part in ipairs(children(child(doc,"part-list"),"score-part")) do
+            names[part.attr.id] = value(part,"part-name") or part.attr.id
+        end
+        for _, part in ipairs(children(doc,"part")) do
+            if part.attr.id then
+                local score = M.parse(xml, part.attr.id)
+                if score then result[#result+1] = {id=part.attr.id, name=names[part.attr.id] or part.attr.id} end
+            end
+        end
+        return result
     end)
     if ok then return result end
     return nil, tostring(result):gsub("^.-:%d+: ", "")

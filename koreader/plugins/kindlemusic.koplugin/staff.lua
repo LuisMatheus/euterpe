@@ -192,15 +192,17 @@ function M.draw(bb, groups, boundaries, opt)
                 if h.root and h.time>=(point.start_time or 0) and point.group.time>=h.time and not displayed_annotations[h] then
                     local accidental=({[-1]="♭",[1]="♯"})[h.alter] or ""
                     local bass=h.bass and ("/"..h.bass..(({[-1]="♭",[1]="♯"})[h.bass_alter] or "")) or ""
-                    opt.text(h.root..accidental..(h.kind or "")..bass,f*.55,point.x,top-f*2.2)
+                    if not opt.external_annotations then opt.text(h.root..accidental..(h.kind or "")..bass,f*.55,point.x,top-f*2.2) end
                     displayed_annotations[h]=true
                 end
             end
             for _,d in ipairs(metadata.directions) do
                 if d.time>=(point.start_time or 0) and point.group.time>=d.time and not displayed_annotations[d] then
                     if d.tempo then opt.text("♩ = "..d.tempo,f*.5,point.x,top-f*3.1) end
-                    if d.rehearsal then opt.text(d.rehearsal,f*.6,point.x,top-f*3.8) end
-                    if d.words and d.words:lower():gsub("[%s%.]","")~="letring" then opt.text(d.words,f*.45,point.x,top-f*2.65) end
+                    if not opt.external_annotations then
+                        if d.rehearsal then opt.text(d.rehearsal,f*.6,point.x,top-f*3.8) end
+                        if d.words and d.words:lower():gsub("[%s%.]","")~="letring" then opt.text(d.words,f*.45,point.x,top-f*2.65) end
+                    end
                     if d.dynamic then opt.text(d.dynamic,f*.52,point.x,top+gap*4+f*.6) end
                     if d.symbol and glyph[d.symbol] then opt.music(glyph[d.symbol],gap*2,point.x,top-f*.9,true) end
                     displayed_annotations[d]=true

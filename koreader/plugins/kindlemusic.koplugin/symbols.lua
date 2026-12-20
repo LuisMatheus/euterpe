@@ -155,9 +155,9 @@ function M.rhythm(bb,e,x,y,size,drawtext,show_tuplet)
         if name=="half" then
             bb:paintCircle(math.floor(x),math.floor(y+stem),math.max(2,math.floor(size*.10)),BB.COLOR_BLACK,2)
         end
-        local count=(#(rhythm.beams or {})>0) and 0 or (flags[name] or 0)
+        local count=(#(rhythm.inferred_beams or rhythm.beams or {})>0) and 0 or (flags[name] or 0)
         for i=1,count do
-            M.line(bb,x,y+(i-1)*size*.12,x+size*.30,y+size*.13+(i-1)*size*.12,2)
+            M.line(bb,x,y+stem-(i-1)*size*.12,x+size*.30,y+stem-size*.13-(i-1)*size*.12,2)
         end
     end
     for i=1,(rhythm.dots or 0) do rect(bb,x+size*(.38+.12*i),y+size*.45,math.max(2,size*.08),math.max(2,size*.08)) end

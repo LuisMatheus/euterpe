@@ -17,6 +17,7 @@ local symbols = require("symbols")
 local staff = require("staff")
 local string_name = require("scorexml").string_name
 local TextViewer = require("ui/widget/textviewer")
+local TextBoxWidget = require("ui/widget/textboxwidget")
 local RenderText = require("ui/rendertext")
 
 local Screen = Device.screen
@@ -79,7 +80,13 @@ function Viewer:init()
     })
 end
 function Viewer:repaginate(measure, time)
-    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm, self.mode)
+    local function measure_annotation(label,width,size)
+        local box=TextBoxWidget:new{text=label,face=face(size),width=math.floor(width)}
+        local height=box:getSize().h
+        box:free()
+        return height
+    end
+    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm, self.mode, measure_annotation)
     self.page=math.max(1,math.min(self.page,#self.pages))
     if measure then
         for i,page in ipairs(self.pages) do
@@ -168,6 +175,13 @@ function Viewer:paintTo(bb,x,y)
     for _,line in ipairs(self.pages[self.page] or {}) do
         local ly=top+line.y
         local lineleft=x+metrics.margin
+        local annotation_y=ly-metrics.top_space-(line.staff_lower or 0)-(line.staff_upper or 0)-(line.annotation_height or 0)
+        for _,annotation in ipairs(line.annotations or {}) do
+            local box=TextBoxWidget:new{text=annotation.text,face=face(f*.48),width=math.floor(annotation.width)}
+            box:paintTo(bb,math.floor(lineleft+annotation.x),math.floor(annotation_y))
+            box:free()
+            annotation_y=annotation_y+annotation.height+f*.12
+        end
         local total=0
         for _,part in ipairs(line) do total=total+part.width end
         local scale=math.min(1.5,(w-2*metrics.margin)/total)
@@ -198,7 +212,10 @@ function Viewer:paintTo(bb,x,y)
                 text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*7.3-line.staff_lower) or (ly-f*2.65),pw-8)
                 local m=self.score.measures[part.measure]
                 if not metrics.has_score and (part.measure==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type then
-                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+(metrics.has_score and f*(.6+.35*metrics.max_fifths) or f*.25),metrics.has_score and (ly-f*4.8-line.staff_lower) or (ly-f*2.65),pw-f*1.5)
+                    local number_widget=TextWidget:new{text=tostring(part.number),face=face(math.floor(f*.5)),padding=0}
+                    local number_width=number_widget:getSize().w
+                    number_widget:free()
+                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+number_width+f*.4,ly-f*2.65,pw-number_width-f*.4)
                 end
             end
             local n=#part.groups
@@ -229,7 +246,7 @@ function Viewer:paintTo(bb,x,y)
                     end
                 end
                 for k,grace in ipairs(group.graces or {}) do
-                    add_point(grace,gx-f*1.1*(#group.graces-k+1))
+                    add_point(grace,gx-f*1.8*(#group.graces-k+1))
                 end
                 add_point(group,gx)
             end
@@ -241,7 +258,7 @@ function Viewer:paintTo(bb,x,y)
         end
         if metrics.has_score then
             staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*5.8-line.staff_lower,left=lineleft,right=lineright,
-                measures=self.score.measures,staff=self.score.score_staff or self.score.staff,show_technical=not metrics.has_tab,max_fifths=metrics.max_fifths,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,wedge_spans=self.score.wedge_spans,
+                measures=self.score.measures,staff=self.score.score_staff or self.score.staff,external_annotations=true,show_technical=not metrics.has_tab,max_fifths=metrics.max_fifths,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,wedge_spans=self.score.wedge_spans,
                 ring_spans=not metrics.has_tab and self.score.ring_spans or nil,
                 music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,
                 text=function(label,size,tx,ty) text(bb,label,size,tx,ty) end})
@@ -294,7 +311,7 @@ function Viewer:paintTo(bb,x,y)
                 local label=note.muted and "X" or tostring(note.fret)
                 if marks.harmonic=="natural" then label="〈"..label.."〉" end
                 if note.parenthesized or note.tie_continuation then label="("..label..")" end
-                local note_font=group.is_grace and f*.65 or f
+                local note_font=f
                 local tw=TextWidget:new{text=label,face=face(note_font),padding=0}
                 local size=tw:getSize()
                 local nx=math.floor(gx-size.w/2)
@@ -353,13 +370,13 @@ function Viewer:paintTo(bb,x,y)
                             tuplets[voice]=prior
                         else tuplets[voice]=nil end
                         symbols.rhythm(bb,entry,gx,ry,f,function(label,size,tx,ty) text(bb,label,size,tx,ty) end,show_tuplet)
-                        for _,beam in ipairs(entry.rhythm.beams or {}) do
+                        for _,beam in ipairs(entry.rhythm.inferred_beams or entry.rhythm.beams or {}) do
                             local key=voice..":"..beam.number
                             local previous=beam_lanes[key]
                             if beam.value=="continue" or beam.value=="end" then
-                                local by=ry+(beam.number-1)*f*.12
+                                local by=ry+f*.70-(beam.number-1)*f*.12
                                 if previous then
-                                    symbols.line(bb,previous.x,previous.y+(beam.number-1)*f*.12,gx,by,math.max(2,f*.08))
+                                    symbols.line(bb,previous.x,previous.y+f*.70-(beam.number-1)*f*.12,gx,by,math.max(2,f*.08))
                                 else
                                     symbols.line(bb,math.max(lineleft,gx-f*.4),by,gx,by,math.max(2,f*.08))
                                 end
@@ -367,7 +384,8 @@ function Viewer:paintTo(bb,x,y)
                             if beam.value=="end" then beam_lanes[key]=nil
                             elseif beam.value=="begin" or beam.value=="continue" then beam_lanes[key]={x=gx,y=ry}
                             elseif beam.value=="forward hook" or beam.value=="backward hook" then
-                                symbols.line(bb,gx,ry+(beam.number-1)*f*.12,gx+(beam.value=="forward hook" and f*.35 or -f*.35),ry+(beam.number-1)*f*.12,math.max(2,f*.08))
+                                local by=ry+f*.70-(beam.number-1)*f*.12
+                                symbols.line(bb,gx,by,gx+(beam.value=="forward hook" and f*.35 or -f*.35),by,math.max(2,f*.08))
                             end
                         end
                     end
@@ -376,7 +394,7 @@ function Viewer:paintTo(bb,x,y)
         end
         for key,beam in pairs(beam_lanes) do
             local level=tonumber(key:match(":(%d+)$")) or 1
-            local by=beam.y+(level-1)*f*.12
+            local by=beam.y+f*.70-(level-1)*f*.12
             symbols.line(bb,beam.x,by,math.min(lineright,beam.x+f*.4),by,math.max(2,f*.08))
         end
         end -- tablature
@@ -403,7 +421,8 @@ function App:open(path)
     if not data then message("Não foi possível abrir o arquivo.\n"..tostring(err)); return end
     local score,problem=parser.parse(data)
     if not score then message("Não foi possível ler a música.\n"..tostring(problem)); return end
-    UIManager:show(Viewer:new{score=notation.prepare(score)})
+    local viewer=Viewer:new{score=notation.prepare(score)}
+    UIManager:show(viewer,"ui",viewer.dimen)
 end
 function App:library()
     local items={}

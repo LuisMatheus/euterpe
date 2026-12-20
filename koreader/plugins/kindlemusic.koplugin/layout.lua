@@ -1,9 +1,10 @@
 -- Arrange whole bars when possible. Split only between simultaneous-note groups.
 local notation=require("notation")
+local rhythm=require("rhythm")
 local scorexml=require("scorexml")
 local staff_position=scorexml.position
 local M = {}
-function M.paginate(score, width, height, font, show_rhythm, mode)
+function M.paginate(score, width, height, font, show_rhythm, mode, measure_annotation)
     local max_fifths=0
     if mode=="both" or mode=="score" then
         for _,m in ipairs(score.measures) do
@@ -55,20 +56,68 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
                 end
             end
         end
-        local row_height=lineheight+upper+lower
+        line.annotations={}
+        local annotation_height=0
+        local seen={}
+        local total_width=0
+        for _,fragment in ipairs(line) do total_width=total_width+fragment.width end
+        local scale=math.min(1.5,available/math.max(1,total_width))
+        local offset=0
+        local function add_annotation(fragment, time, label)
+            if not label or label=="" or time<fragment.start_time or (time>=fragment.end_time and not (fragment.last and time==fragment.end_time)) then return end
+            local key=fragment.measure..":"..time..":"..label
+            if seen[key] then return end
+            seen[key]=true
+            local text=label
+            local relative=fragment.end_time>fragment.start_time and math.max(0,math.min(1,(time-fragment.start_time)/(fragment.end_time-fragment.start_time))) or 0
+            local x=math.min(math.max(0,available-font*8),offset+fragment.width*scale*relative)
+            local width=available-x
+            local h=measure_annotation and measure_annotation(text,width,font*.48) or font*.8*math.max(1,math.ceil(#text*font*.3/width))
+            line.annotations[#line.annotations+1]={text=text,height=h,x=x,width=width}
+            annotation_height=annotation_height+h+font*.12
+        end
+        for _,fragment in ipairs(line) do
+            local m=score.measures[fragment.measure]
+            local sources={}
+            if m.score_metadata then sources[#sources+1]=m.score_metadata end
+            if m.tab_metadata and m.tab_metadata~=m.score_metadata then sources[#sources+1]=m.tab_metadata end
+            for _,metadata in ipairs(sources) do
+            for _,d in ipairs(metadata.directions or {}) do
+                add_annotation(fragment,d.time,d.rehearsal)
+                for _,word in ipairs(d.words_list or {}) do
+                    local lower=word:lower():gsub("[%s%.]","")
+                    if lower~="pm" and lower~="palmmute" and lower~="palmmuted" and lower~="letring" and lower~="lv" and lower~="ord" and lower~="nat" and lower~="open" then
+                        add_annotation(fragment,d.time,word)
+                    end
+                end
+            end
+            for _,h in ipairs(metadata.harmony or {}) do
+                if h.root then
+                    local accidental=({[-1]="♭",[1]="♯"})[h.alter] or ""
+                    local bass=h.bass and ("/"..h.bass..(({[-1]="♭",[1]="♯"})[h.bass_alter] or "")) or ""
+                    add_annotation(fragment,h.time,h.root..accidental..(h.kind or "")..bass)
+                end
+            end
+            end
+            offset=offset+fragment.width*scale
+        end
+        local row_height=lineheight+upper+lower+annotation_height
         local usable=height-font*(has_score and 6.7 or 8)
         if #lines>0 and page_height+row_height>usable then
             pages[#pages+1]=lines
             lines,page_height={},0
         end
-        line.y=page_height+upper+lower
+        line.y=page_height+upper+lower+annotation_height
         line.staff_lower=lower
+        line.staff_upper=upper
+        line.annotation_height=annotation_height
         lines[#lines+1]=line
         page_height=page_height+row_height
         line,used={},0
     end
     local previous_tuning
     for mi, m in ipairs(score.measures) do
+        rhythm.infer(m)
         if has_tab then
             local strings={}
             for string_number=1,6 do strings[string_number]=scorexml.string_name(m.tab_tuning,string_number) end
@@ -99,7 +148,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
         for _,group in ipairs(groups) do
             local count=#notation.collect_bends(group.notes)
             local chord_label=(#group.notes>1 and count>0) and .4 or 0
-            group.grace_width=font*1.1*#(group.graces or {})
+            group.grace_width=font*1.8*#(group.graces or {})
             local extra=0
             for _,note in ipairs(group.notes) do
                 if note.parenthesized or note.tie_continuation then extra=font*.45; break end

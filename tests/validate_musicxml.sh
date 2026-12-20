@@ -11,3 +11,4 @@ xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "Euterpe/Estudo de expressã
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "Euterpe/Estudo de ritmo e comentários.musicxml"
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "Euterpe/Estudo de letra e tablatura.musicxml"
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "Euterpe/Estudo de compassos, andamento e letra.musicxml"
+xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "Euterpe/Estudo de banda.musicxml"

@@ -211,11 +211,16 @@ function Viewer:paintTo(bb,x,y)
             if part.first then
                 text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*7.3-line.staff_lower) or (ly-f*2.65),pw-8)
                 local m=self.score.measures[part.measure]
-                if not metrics.has_score and (part.measure==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type then
-                    local number_widget=TextWidget:new{text=tostring(part.number),face=face(math.floor(f*.5)),padding=0}
-                    local number_width=number_widget:getSize().w
-                    number_widget:free()
-                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+number_width+f*.4,ly-f*2.65,pw-number_width-f*.4)
+                if part.show_tab_time then
+                    for i,digit in ipairs({m.time_signature.beats,m.time_signature.beat_type}) do
+                        local widget=TextWidget:new{text=tostring(digit),face=face(f*.9),padding=0,fgcolor=BB.COLOR_BLACK}
+                        local size=widget:getSize()
+                        local tx=math.floor(px+f*.65-size.w/2)
+                        local ty=math.floor(ly+(i==1 and 1.25 or 3.75)*metrics.gap-size.h/2)
+                        bb:paintRect(tx-2,ty,math.ceil(size.w+4),math.ceil(size.h),BB.COLOR_WHITE)
+                        widget:paintTo(bb,tx,ty)
+                        widget:free()
+                    end
                 end
             end
             local n=#part.groups
@@ -231,7 +236,7 @@ function Viewer:paintTo(bb,x,y)
                     total_advance=total_advance+distance
                     if j<i then used=used+distance end
                 end
-                local left_pad=f+(part.groups[1].grace_width or 0)+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
+                local left_pad=f+(part.show_tab_time and f*1.25 or 0)+(part.groups[1].grace_width or 0)+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
                 local right_pad=f+math.max(0,(part.groups[n].advance or f*2.25)-f*2.25)*scale/2
                 local room=math.max(0,pw-left_pad-right_pad)
                 local minstep=math.min(1,room/math.max(1,total_advance))

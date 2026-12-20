@@ -158,7 +158,8 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
         local first=1
         repeat
             local last=first-1
-            local partwidth=font*(has_score and (4.1+.15*max_fifths) or 3)
+            local show_tab_time=has_tab and first==1 and (mi==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type
+            local partwidth=font*(has_score and (4.1+.15*max_fifths) or 3)+(show_tab_time and font*1.25 or 0)
             while last<#groups and partwidth+groups[last+1].advance<=available do
                 partwidth=partwidth+groups[last+1].advance
                 last=last+1
@@ -166,7 +167,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
             if last<first and #groups>0 then last=first; partwidth=available end
             if used+partwidth>available then pushline() end
             local fragment={measure=mi, number=m.number, groups={}, width=partwidth, duration=m.duration,
-                first=first==1, last=last==#groups,
+                first=first==1, last=last==#groups, show_tab_time=not not show_tab_time,
                 start_time=first==1 and 0 or (groups[first] and groups[first].time or 0),
                 end_time=last==#groups and m.duration or groups[last+1].time}
             for i=first,last do fragment.groups[#fragment.groups+1]=groups[i] end

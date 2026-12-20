@@ -26,6 +26,7 @@ local Event = require("ui/event")
 local Screensaver = require("ui/screensaver")
 local songstate = require("songstate")
 local timing = require("timing")
+local clock_time = require("ui/time")
 
 local Screen = Device.screen
 local MUSIC_DIR = os.getenv("EUTERPE_DIR") or "/mnt/us/Euterpe"
@@ -225,17 +226,17 @@ function Viewer:showSettings()
     }
     if common.frontlight then table.insert(screen,1,common.frontlight) end
     local automatic={icon="appbar.navigation",
-        {text="Iniciar virada automática",callback=function() close(); self:startAutoturn() end},
+        {text_func=function() return self.autoturn_resume and "Retomar virada automática" or "Iniciar virada automática" end,callback=function() close(); self:startAutoturn() end},
         {text="Pausar virada",callback=function() self:pauseAutoturn(); close() end},
         {text="BPM manual",callback=function()
             local SpinWidget=require("ui/widget/spinwidget")
             UIManager:show(SpinWidget:new{title_text="BPM manual",value=self.reading_options.bpm or 120,value_min=20,value_max=400,value_step=1,
-                callback=function(widget) self.reading_options.bpm=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
+                callback=function(widget) self:pauseAutoturn(true); self.reading_options.bpm=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
         end},
         {text="Compasso de preparo",callback=function()
             local SpinWidget=require("ui/widget/spinwidget")
             UIManager:show(SpinWidget:new{title_text="Compassos de preparo",value=self.reading_options.count_in or 1,value_min=0,value_max=2,value_step=1,
-                callback=function(widget) self.reading_options.count_in=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
+                callback=function(widget) self:pauseAutoturn(true); self.reading_options.count_in=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
         end},
     }
     local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={reading,screen,bookmarks,automatic},show_parent=container,close_callback=close}
@@ -243,6 +244,7 @@ function Viewer:showSettings()
     return true
 end
 function Viewer:repaginate(measure, time)
+    self:pauseAutoturn(true)
     local function measure_annotation(label,width,size)
         local box=TextBoxWidget:new{text=label,face=face(size),width=math.floor(width)}
         local height=box:getSize().h
@@ -275,7 +277,7 @@ function Viewer:anchor()
     return fragment and fragment.measure, fragment and fragment.groups[1] and fragment.groups[1].time
 end
 function Viewer:resize(direction)
-    self:pauseAutoturn()
+    self:pauseAutoturn(true)
     local measure,time=self:anchor()
     self.font=math.max(self.minfont,math.min(self.maxfont,self.font+direction*Screen:scaleBySize(2)))
     G_reader_settings:saveSetting("euterpe_font",self.font)
@@ -314,7 +316,7 @@ function Viewer:chooseMode()
     UIManager:show(dialog)
 end
 function Viewer:chooseInstrument()
-    self:pauseAutoturn()
+    self:pauseAutoturn(true)
     local parts, problem = parser.parts(self.xml)
     if not parts or #parts == 0 then
         UIManager:show(InfoMessage:new{text=problem or "Nenhum instrumento compatível."})
@@ -389,14 +391,27 @@ function Viewer:legend()
         text="Π  Palhetada para baixo\nV  Palhetada para cima\nT ou +  Tapping\n\n5 / 7  Slide ascendente\n7 \\ 5  Slide descendente\nH  Hammer-on\nP  Pull-off\nArco  Ligadura de duração\n\n↑  Bend; ½ equivale a um semitom\n↓  Release\nEm acordes, o número pequeno ao lado da seta indica a corda.\n~  Vibrato\n〈12〉  Harmônico natural\nA.H.  Harmônico artificial\nX  Nota abafada\nP.M. — Palm mute\n\nRitmo abaixo das cordas mostra hastes, barras, pausas, pontos e tercinas. Toque em Exibição para escolher o modo.",
     })
 end
-function Viewer:pauseAutoturn()
+function Viewer:pauseAutoturn(discard)
+    if self.autoturn_active and self.autoturn_deadline then
+        self.autoturn_remaining=math.max(0,clock_time.to_number(self.autoturn_deadline-UIManager:getElapsedTimeSinceBoot()))
+    end
     if self.autoturn_task then UIManager:unschedule(self.autoturn_task); self.autoturn_task=nil end
     self.autoturn_active=false
+    if discard then self.autoturn_resume=nil; self.autoturn_remaining=nil; self.autoturn_deadline=nil end
 end
 function Viewer:onSuspend() self:pauseAutoturn() end
-function Viewer:onCloseWidget() self:pauseAutoturn() end
+function Viewer:onCloseWidget() self:pauseAutoturn(true) end
 function Viewer:startAutoturn(accepted_jumps)
     self:pauseAutoturn()
+    if self.autoturn_resume then
+        local delay=self.autoturn_remaining or 0
+        self.autoturn_active=true
+        self.autoturn_task=self.autoturn_resume
+        self.autoturn_deadline=UIManager:getElapsedTimeSinceBoot()+clock_time.s(delay)
+        UIManager:scheduleIn(delay,self.autoturn_task)
+        UIManager:setDirty(self,"ui")
+        return
+    end
     if not accepted_jumps then
         for _,measure in ipairs(self.score.measures) do
             if measure.score_metadata and measure.score_metadata.unsupported_jump then
@@ -430,23 +445,28 @@ function Viewer:startAutoturn(accepted_jumps)
     local function advance()
         if not self.autoturn_active then return end
         local current=steps[index]
-        if not current then self:pauseAutoturn(); UIManager:setDirty(self,"ui"); return end
+        if not current then self:pauseAutoturn(true); UIManager:setDirty(self,"ui"); return end
         if self.page~=current.page then self.page=current.page; UIManager:setDirty(self,"ui") end
         index=index+1
         self.autoturn_task=advance
-        UIManager:scheduleIn(math.max(.01,current.seconds),advance)
+        self.autoturn_resume=advance
+        local next_delay=math.max(.01,current.seconds)
+        self.autoturn_deadline=UIManager:getElapsedTimeSinceBoot()+clock_time.s(next_delay)
+        UIManager:scheduleIn(next_delay,advance)
     end
     self.autoturn_task=advance
+    self.autoturn_resume=advance
+    self.autoturn_deadline=UIManager:getElapsedTimeSinceBoot()+clock_time.s(delay)
     UIManager:scheduleIn(delay,advance)
     UIManager:setDirty(self,"ui")
 end
 function Viewer:turn(direction)
-    self:pauseAutoturn()
+    self:pauseAutoturn(true)
     local page=math.max(1,math.min(#self.pages,self.page+direction))
     if page~=self.page then self.page=page; UIManager:setDirty(self,"ui") end
 end
 function Viewer:onClose()
-    self:pauseAutoturn()
+    self:pauseAutoturn(true)
     if active_viewer==self then active_viewer=nil end
     UIManager:close(self)
     UIManager:setDirty(nil,"ui")

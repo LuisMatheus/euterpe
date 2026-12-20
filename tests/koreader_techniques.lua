@@ -91,9 +91,9 @@ symbols.line=drawline
 viewer.show_rhythm=true
 viewer.font=minimum
 viewer:repaginate(1)
-viewer._zones.km_rhythm.handler()
+viewer:toggleRhythm()
 assert(viewer.show_rhythm==false)
-viewer._zones.km_rhythm.handler()
+viewer:toggleRhythm()
 assert(viewer.show_rhythm==true)
 viewer._zones.km_back.handler()
 assert(closed==viewer)

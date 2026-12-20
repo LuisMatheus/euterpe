@@ -6,3 +6,4 @@ xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de técn
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo em Mi menor.musicxml"
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" tests/fixtures/tutorial-tablature.musicxml
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de claves.musicxml"
+xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de articulações.musicxml"

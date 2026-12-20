@@ -1,8 +1,8 @@
 -- Resolve notation spans independently from pagination and drawing.
 local M={}
 local function span_key(note, link)
-    local identity=note.string
-    if not identity and note.pitch then
+    local identity=link.kind~="slur" and note.string or nil
+    if not identity and note.pitch and link.kind=="tied" then
         identity=table.concat({note.pitch.step,note.pitch.octave,note.pitch.alter or 0},",")
     end
     return table.concat({link.kind, link.number or "1", note.rhythm.voice or "1", tostring(identity or "score")},":")
@@ -29,7 +29,7 @@ end
 function M.prepare(score)
     local active, spans, muted = {}, {}, false
     local staff_active, staff_spans = {}, {}
-    local dash_kind={}
+    local dash_kind, ring_active, rings={},{},{}
     for mi, measure in ipairs(score.measures) do
         local ordered={}
         for _,d in ipairs(measure.directions or {}) do
@@ -41,19 +41,30 @@ function M.prepare(score)
         end
         table.sort(ordered,function(a,b)
             if a.time~=b.time then return a.time<b.time end
-            return a.priority<b.priority
+            if a.priority~=b.priority then return a.priority<b.priority end
+            if a.note and b.note then
+                return (a.note.grace_index or math.huge)<(b.note.grace_index or math.huge)
+            end
+            return false
         end)
         for _,entry in ipairs(ordered) do
             local d=entry.direction
             if d then
-                local palm_words=false
-                for _,text in ipairs(d.words) do
+                local palm_words, ring_words=false,false
+                for _,text in ipairs(d.words_list or d.words or {}) do
                     local v=text:lower():gsub("[%s%.]","")
                     if v=="pm" or v=="palmmute" or v=="palmmuted" then muted=true; palm_words=true
+                    elseif v=="letring" or v=="lv" then ring_words=true
                     elseif v=="ord" or v=="nat" or v=="open" then muted=false end
                 end
+                local order=mi*1000000+d.time
+                if ring_words and #d.dashes==0 then rings[#rings+1]={start=order,finish=order} end
                 for _,dash in ipairs(d.dashes) do
-                    if dash.type=="start" and palm_words then dash_kind[dash.number]="palm"
+                    if dash.type=="start" and ring_words then ring_active[dash.number]=order
+                    elseif dash.type=="stop" and ring_active[dash.number] then
+                        rings[#rings+1]={start=ring_active[dash.number],finish=order}
+                        ring_active[dash.number]=nil
+                    elseif dash.type=="start" and palm_words then dash_kind[dash.number]="palm"
                     elseif dash.type=="stop" and dash_kind[dash.number]=="palm" then muted=false; dash_kind[dash.number]=nil end
                 end
             else
@@ -62,7 +73,8 @@ function M.prepare(score)
                 if muted then note.techniques.marks.palm_mute=true end
                 for _,link in ipairs(note.staff_links or {}) do
                     local key=span_key(note,link)
-                    if link.type=="start" then staff_active[key]=note
+                    if link.type=="let-ring" then note.staff_let_ring=true
+                    elseif link.type=="start" then staff_active[key]=note
                     elseif link.type=="stop" and staff_active[key] then
                         staff_spans[#staff_spans+1]={kind=link.kind,from=staff_active[key],to=note}
                         staff_active[key]=nil
@@ -70,16 +82,26 @@ function M.prepare(score)
                 end
                 for _,link in ipairs(note.techniques.links) do
                     local key=span_key(note,link)
-                    if link.type=="stop" then
+                    if link.type=="let-ring" then note.let_ring=true
+                    elseif link.type=="stop" then
                         local start=active[key]
-                        if start then spans[#spans+1]={kind=link.kind,from=start,to=note}; active[key]=nil end
+                        if start then
+                            spans[#spans+1]={kind=link.kind,from=start,to=note}
+                            if link.kind=="tied" then note.tie_continuation=true end
+                            active[key]=nil
+                        end
                     elseif link.type=="start" then active[key]=note end
                 end
             end
         end
     end
+    for _,start in pairs(ring_active) do rings[#rings+1]={start=start,finish=math.huge} end
+    score.ring_spans=rings
     score.spans=spans
-    score.staff_spans=score.score_staff and staff_spans or spans
+    if not score.score_staff then
+        for _,span in ipairs(spans) do staff_spans[#staff_spans+1]=span end
+    end
+    score.staff_spans=staff_spans
     score.octave_spans={}
     score.wedge_spans={}
     local octave_active,wedge_active={},{}

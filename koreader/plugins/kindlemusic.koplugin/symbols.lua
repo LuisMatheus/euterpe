@@ -34,6 +34,47 @@ function M.wave(bb,x1,x2,y,size)
         px,py=x,yy
     end
 end
+function M.dashed(bb,x1,x2,y,font)
+    local step=font*.28
+    for x=x1,x2,step do
+        M.line(bb,x,y,math.min(x+step*.6,x2),y,math.max(1,font*.04))
+    end
+end
+
+function M.interval(groups,span,left,right)
+    local first,last=groups[1],groups[#groups]
+    if not first or span.start>last.order or span.finish<first.order then return end
+    local sx,ex=left,right
+    for _,point in ipairs(groups) do
+        if point.order>=span.start then sx=point.x; break end
+    end
+    for _,point in ipairs(groups) do
+        if point.order>=span.finish then ex=point.x; break end
+    end
+    return sx,ex
+end
+
+function M.parentheses(bb,x,y,size)
+    for _,side in ipairs({-1,1}) do
+        local px,py=x+side*size*.58,y-size*.58
+        for i=1,10 do
+            local t=i/10
+            local nx=x+side*size*(.58+.17*4*t*(1-t))
+            local ny=y+(t-.5)*size*1.16
+            M.line(bb,px,py,nx,ny,math.max(1,size*.04))
+            px,py=nx,ny
+        end
+    end
+end
+
+function M.single_slide(bb,x,y,font,shape)
+    local incoming=shape=="scoop" or shape=="plop"
+    local below=shape=="scoop" or shape=="falloff"
+    local near=x+(incoming and -.48 or .48)*font
+    local far=x+(incoming and -1.03 or 1.03)*font
+    M.line(bb,near,y,far,y+(below and .35 or -.35)*font,math.max(1,font*.045))
+end
+
 function M.pick(bb,x,y,size,direction)
     local r=size*.28
     if direction=="down" then
@@ -45,7 +86,14 @@ function M.pick(bb,x,y,size,direction)
         M.line(bb,x,y+size*.48,x+r,y,2)
     end
 end
-function M.bend(bb,x,y,size,release)
+function M.bend(bb,x,y,size,release,pre_bend)
+    if pre_bend then
+        local tip=y-size*.18
+        M.line(bb,x,y+size*.6,x,tip,2)
+        M.line(bb,x,tip,x-size*.13,tip+size*.18,2)
+        M.line(bb,x,tip,x+size*.13,tip+size*.18,2)
+        return
+    end
     local lastx,lasty=x,y+(release and 0 or size*.6)
     for i=1,16 do
         local t=i/16
@@ -68,6 +116,15 @@ local function kind(e)
 end
 M.kind=kind
 -- Rhythm sits in a dedicated lane below the six strings.
+function M.bend_label(bend)
+    local tones=math.abs(bend.alter or 0)/2
+    if tones==1 then return "Full" end
+    local whole=math.floor(tones)
+    local fraction=({[.25]="¼",[.5]="½",[.75]="¾"})[tones-whole]
+    if fraction then return (whole>0 and tostring(whole) or "")..fraction end
+    return tones~=0 and tostring(tones) or ""
+end
+
 function M.rhythm(bb,e,x,y,size,drawtext,show_tuplet)
     local rhythm=e.rhythm or {}
     local name=kind(e)

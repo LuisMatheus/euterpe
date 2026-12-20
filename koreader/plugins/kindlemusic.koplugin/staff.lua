@@ -60,6 +60,7 @@ function M.draw(bb, groups, boundaries, opt)
     local displayed_annotations={}
     local tuplets={}
     for _,point in ipairs(groups) do
+        local size=point.group.is_grace and .62 or 1
         local m=opt.measures[point.measure]
         local metadata=m.score_metadata
         local fallback={sign="G",line=2,octave=0}
@@ -103,12 +104,29 @@ function M.draw(bb, groups, boundaries, opt)
                 local alter=p.alter or 0
                 if alter~=prior or p.accidental then
                     local name=alter==2 and "doubleSharp" or alter==-2 and "doubleFlat" or alter==1 and "sharp" or alter==-1 and "flat" or alter==0 and "natural"
-                    if name then opt.music(glyph[name],gap*4,point.x-f*.85,ny,true) end
+                    if name then opt.music(glyph[name],gap*4*size,point.x-f*.85*size,ny,true) end
                     accidental_state[key_id]=alter
                 end
-                local kind=symbols.kind(note)
+                local kind=symbols.kind({rhythm=note.staff_rhythm or note.rhythm,duration=note.duration})
                 local head=(kind=="whole" and glyph.whole) or (kind=="half" and glyph.half) or glyph.notehead
-                opt.music(head,gap*4,point.x,ny,true)
+                if note.muted or note.notehead=="x" then head=""
+                elseif note.notehead=="diamond" then head="" end
+                opt.music(head,gap*4*size,point.x,ny,true)
+                if note.parenthesized then
+                    symbols.parentheses(bb,point.x,ny,f*size)
+                end
+                for _,shape in ipairs(note.slides or {}) do symbols.single_slide(bb,point.x,ny,f*size,shape) end
+                if opt.show_technical then
+                    for i,bend in ipairs(note.techniques.bends or {}) do
+                        local bx=point.x+f*(.55+(i-1)*.9)
+                        local by=ny-f*1.2
+                        symbols.bend(bb,bx,by,f*.8,bend.release,bend.pre_bend)
+                        opt.text(symbols.bend_label(bend),f*.36,bx+f*.34,by-f*.27)
+                    end
+                end
+                if note.staff_let_ring or note.let_ring then
+                    symbols.arc(bb,point.x+f*.42,point.x+f*1.25,ny-f*.25,f*.25)
+                end
                 local voice=(note.staff_rhythm or note.rhythm).voice or "1"
                 local groupvoice=groupvoices[voice]
                 if not groupvoice then
@@ -136,10 +154,18 @@ function M.draw(bb, groups, boundaries, opt)
             if v.kind~="whole" then
                 local stem=rhythm.stem
                 local up=stem=="up" or (stem~="down" and (v.min+v.max)/2>top+2*gap)
-                local sx=point.x+(up and f*.3 or -f*.16)
+                local sx=point.x+(up and f*.3 or -f*.16)*size
                 local sy=up and v.max or v.min
-                local endy=up and (v.min-f*1.4) or (v.max+f*1.4)
+                local endy=up and (v.min-f*1.4*size) or (v.max+f*1.4*size)
                 symbols.line(bb,sx,sy,sx,endy,math.max(1,f*.06))
+                if rhythm.grace_slash then
+                    local sy_slash=(sy+endy)/2
+                    symbols.line(bb,sx-f*.25,sy_slash+f*.15,sx+f*.25,sy_slash-f*.15,line_width)
+                end
+                for i=1,v.note.tremolo or 0 do
+                    local y=sy+(endy-sy)*(.4+(i-1)*.1)
+                    symbols.line(bb,sx-f*.25,y+f*.07,sx+f*.25,y-f*.07,math.max(2,f*.1))
+                end
                 local flags=({eighth=1,["16th"]=2,["32nd"]=3,["64th"]=4})[v.kind] or 0
                 if #rhythm.beams>0 then
                     for _,beam in ipairs(rhythm.beams) do
@@ -155,12 +181,13 @@ function M.draw(bb, groups, boundaries, opt)
                     end
                 else
                     for i=1,flags do
-                        symbols.line(bb,sx,endy+(up and 1 or -1)*(i-1)*f*.18,sx+f*.35,endy+(up and 1 or -1)*(f*.35+(i-1)*f*.18),math.max(1,f*.07))
+                        symbols.line(bb,sx,endy+(up and 1 or -1)*(i-1)*f*.18*size,sx+f*.35*size,
+                            endy+(up and 1 or -1)*(f*.35+(i-1)*f*.18)*size,math.max(1,f*.07))
                     end
                 end
             end
         end
-        if metadata then
+        if metadata and not point.group.is_grace then
             for _,h in ipairs(metadata.harmony) do
                 if h.root and h.time>=(point.start_time or 0) and point.group.time>=h.time and not displayed_annotations[h] then
                     local accidental=({[-1]="♭",[1]="♯"})[h.alter] or ""
@@ -173,7 +200,7 @@ function M.draw(bb, groups, boundaries, opt)
                 if d.time>=(point.start_time or 0) and point.group.time>=d.time and not displayed_annotations[d] then
                     if d.tempo then opt.text("♩ = "..d.tempo,f*.5,point.x,top-f*3.1) end
                     if d.rehearsal then opt.text(d.rehearsal,f*.6,point.x,top-f*3.8) end
-                    if d.words then opt.text(d.words,f*.45,point.x,top-f*2.65) end
+                    if d.words and d.words:lower():gsub("[%s%.]","")~="letring" then opt.text(d.words,f*.45,point.x,top-f*2.65) end
                     if d.dynamic then opt.text(d.dynamic,f*.52,point.x,top+gap*4+f*.6) end
                     if d.symbol and glyph[d.symbol] then opt.music(glyph[d.symbol],gap*2,point.x,top-f*.9,true) end
                     displayed_annotations[d]=true
@@ -181,15 +208,27 @@ function M.draw(bb, groups, boundaries, opt)
             end
         end
         local tuplet_entry=point.group.notes[1] or point.group.rests[1]
-        if tuplet_entry and tuplet_entry.rhythm.actual and tuplet_entry.rhythm.normal then
-            local voice=tuplet_entry.rhythm.voice
-            local t=tuplets[voice]
-            if not t or t.actual~=tuplet_entry.rhythm.actual or t.count>=t.actual then
-                t={actual=tuplet_entry.rhythm.actual,count=0}
-                opt.text(tostring(t.actual),f*.45,point.x,top-f*.9)
-            end
-            t.count=t.count+1
-            tuplets[voice]=t
+        local rhythm=tuplet_entry and (tuplet_entry.staff_rhythm or tuplet_entry.rhythm)
+        if rhythm and not point.group.is_grace then
+            local voice=rhythm.voice
+            if rhythm.actual and rhythm.normal then
+                local t=tuplets[voice]
+                if not t or t.actual~=rhythm.actual or t.normal~=rhythm.normal then
+                    t={actual=rhythm.actual,normal=rhythm.normal,count=0,x=point.x}
+                end
+                t.count=t.count+1
+                if t.count==t.actual then
+                    local y=top+gap*4+f*.75
+                    local mid=(t.x+point.x)/2
+                    local half=f*.27
+                    symbols.line(bb,t.x,y,t.x,y-f*.15,line_width)
+                    symbols.line(bb,t.x,y,mid-half,y,line_width)
+                    symbols.line(bb,mid+half,y,point.x,y,line_width)
+                    symbols.line(bb,point.x,y,point.x,y-f*.15,line_width)
+                    opt.text(tostring(t.actual),f*.42,mid-f*.13,y-f*.28)
+                    tuplets[voice]=nil
+                else tuplets[voice]=t end
+            else tuplets[voice]=nil end
         end
         for _,rest in ipairs(point.group.rests) do
             local kind=symbols.kind(rest)
@@ -204,15 +243,31 @@ function M.draw(bb, groups, boundaries, opt)
         end
     end
     for _,span in ipairs(opt.spans or {}) do
-        if span.kind=="tied" or span.kind=="slur" then
+        if span.kind=="tied" or span.kind=="slur" or span.kind=="slide" or span.kind=="glissando" or span.kind=="wavy-line" then
             local a,b=note_positions[span.from],note_positions[span.to]
             local first,last=groups[1],groups[#groups]
-            if first and last and span.from._order<=last.order and span.to._order>=first.order and (a or b) then
+            if first and last and span.from.written_pitch and span.to.written_pitch
+                and span.from._order<=last.order and span.to._order>=first.order then
+                local from_y=a and a.y or M.position(span.from.written_pitch,span.from.clef,top,gap)
+                local to_y=b and b.y or M.position(span.to.written_pitch,span.to.clef,top,gap)
                 local sx=a and a.x+f*.2 or left
                 local ex=b and b.x-f*.2 or right
-                local sy=math.min(a and a.y or b.y,b and b.y or a.y)-f*.25
-                if ex>sx then symbols.arc(bb,sx,ex,sy,f*.35) end
+                local sy=math.max(top-f*2.5,math.min(from_y,to_y)-f*.25)
+                if ex>sx then
+                    if span.kind=="slide" or span.kind=="glissando" then
+                        local ay,by=from_y,to_y
+                        symbols.line(bb,sx+f*.25,ay,ex-f*.25,by,line_width)
+                    elseif span.kind=="wavy-line" then symbols.wave(bb,sx,ex,sy-f*.8,f)
+                    else symbols.arc(bb,sx,ex,sy,f*.35) end
+                end
             end
+        end
+    end
+    for _,ring in ipairs(opt.ring_spans or {}) do
+        local sx,ex=symbols.interval(groups,ring,left,right)
+        if sx then
+            opt.text("let ring",f*.4,sx,top+4*gap+f*.8)
+            symbols.dashed(bb,sx+f*1.5,ex,top+4*gap+f*1.15,f)
         end
     end
     local first,last=groups[1],groups[#groups]

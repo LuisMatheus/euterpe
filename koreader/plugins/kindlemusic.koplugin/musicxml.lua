@@ -38,7 +38,7 @@ local function value(node,name)
 end
 local function number(node,name,default) return tonumber(value(node,name)) or default end
 local function technique_data(note)
-    local result={links={}, marks={}, bends={}}
+    local result={links={}, marks={}, bends={}, slides={}}
     local notations=child(note,"notations")
     local technical=notations and child(notations,"technical")
     local function span(node,kind)
@@ -49,6 +49,11 @@ local function technique_data(note)
         if node.name=="slide" or node.name=="glissando" or node.name=="tied" then
             span(node,node.name)
             if node.name=="tied" then has_tied=true end
+        end
+        if node.name=="articulations" then
+            for _,mark in ipairs(node.children) do
+                if scorexml.slide_shapes[mark.name] then result.slides[#result.slides+1]=mark.name end
+            end
         end
         if node.name=="ornaments" then
             for _, ornament in ipairs(node.children) do
@@ -89,9 +94,10 @@ local function rhythm_data(note)
         beams[#beams+1]={number=tonumber(b.attr.number) or 1, value=(b.text or ""):match("^%s*(.-)%s*$")}
     end
     local tm=child(note,"time-modification")
+    local grace=child(note,"grace")
     return {type=value(note,"type"), dots=#children(note,"dot"), beams=beams,
         actual=number(tm,"actual-notes"), normal=number(tm,"normal-notes"),
-        voice=value(note,"voice") or "1", grace=child(note,"grace")~=nil}
+        voice=value(note,"voice") or "1", grace=grace~=nil,grace_slash=grace and grace.attr.slash=="yes"}
 end
 function M.parse(xml)
     local ok, result = pcall(function()
@@ -112,6 +118,7 @@ function M.parse(xml)
             for mi, measure in ipairs(children(part,"measure")) do
                 local measure_time=current_time
                 local time_change=false
+                local grace_slots={}
                 local events, rests, directions, missing, cursor, previous, furthest = {},{},{},{},0,0,0
                 for _, item in ipairs(measure.children) do
                     if item.name=="attributes" then
@@ -153,13 +160,17 @@ function M.parse(xml)
                         local stringno=technical and tonumber(value(technical,"string"))
                         local fret=technical and tonumber(value(technical,"fret"))
                         local staff=number(item,"staff",1)
+                        local notehead=child(item,"notehead")
                         local muted=value(item,"notehead")=="x"
+                        local rhythm=rhythm_data(item)
+                        local grace_index=scorexml.grace_slot(grace_slots,staff,rhythm,start,child(item,"chord"))
                         if stringno and (fret or muted) and stringno>=1 and stringno<=6 and (not fret or fret>=0) and stringno%1==0 and (not fret or fret%1==0) then
                             if not fallbackseen[staff] then fallbackseen[staff]=true; fallbacks[#fallbacks+1]=staff end
                             local techniques=technique_data(item)
                             events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff,
-                                rhythm=rhythm_data(item), techniques=techniques,
-                                muted=muted,pitch=pitch_data(item)}
+                                rhythm=rhythm, techniques=techniques,grace_index=grace_index,slides=techniques.slides,
+                                muted=muted,pitch=pitch_data(item),notehead=value(item,"notehead"),
+                                parenthesized=notehead and notehead.attr.parentheses=="yes"}
                         elseif child(item,"rest") then
                             rests[#rests+1]={time=start,duration=dur,staff=staff,rhythm=rhythm_data(item)}
                         elseif not child(item,"unpitched") then
@@ -200,8 +211,18 @@ function M.parse(xml)
                                         if source.staff==staff and source.time==event.time and source.pitch and event.pitch
                                             and source.pitch.step==event.pitch.step and source.pitch.octave==event.pitch.octave
                                             and source.pitch.alter==event.pitch.alter then
-                                            event.staff_marks=source.staff_marks
-                                            break
+                                            if source.grace_index==event.grace_index then
+                                                event.staff_marks=source.staff_marks
+                                                event.staff_links={}
+                                                for _,link in ipairs(source.techniques.links) do
+                                                    if link.kind=="slur" then event.staff_links[#event.staff_links+1]=link end
+                                                end
+                                                event.slides,event.tremolo=source.slides,source.tremolo
+                                                if event.written_pitch then
+                                                    event.written_pitch.octave=event.written_pitch.octave-(source.octave_shift or 0)
+                                                end
+                                                break
+                                            end
                                         end
                                     end
                                 end
@@ -232,7 +253,7 @@ function M.parse(xml)
                         end
                         for _,e in ipairs(m.rests) do if e.staff==staff then rests[#rests+1]=e end end
                         selected[#selected+1]={number=m.number,events=events,rests=rests,
-                            directions={},duration=m.duration,time_signature=m.time_signature,time_change=m.time_change,score_metadata=m}
+                            directions=m.directions,duration=m.duration,time_signature=m.time_signature,time_change=m.time_change,score_metadata=m}
                     end
                     if #selected>0 then return {title=title,measures=selected,staff=staff,is_tab=false} end
                 end

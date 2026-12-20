@@ -36,15 +36,30 @@ local function pitch(note)
     if not step or not step:match("^[A-G]$") or not octave or octave%1~=0 or octave<0 or octave>9 then return nil end
     return {step=step,octave=octave,alter=num(p,"alter",0),accidental=val(note,"accidental")}
 end
+-- Give successive grace notes separate positions at the same musical time.
+-- Grace chord members share a position, as do grace voices in parallel.
+function M.grace_slot(slots, staff, rhythm, time, chord)
+    if not rhythm.grace then return nil end
+    local key=staff..":"..rhythm.voice
+    local s=slots[key]
+    if not s or s.time~=time then
+        s={time=time,count=0}
+        slots[key]=s
+    end
+    if not chord or s.count==0 then s.count=s.count+1 end
+    return s.count
+end
+M.slide_shapes={scoop=true,plop=true,doit=true,falloff=true}
 local function rhythm(note)
     local beams={}
     for _,b in ipairs(all(note,"beam")) do
         beams[#beams+1]={number=tonumber(b.attr.number) or 1,value=(b.text or ""):match("^%s*(.-)%s*$")}
     end
     local tm=one(note,"time-modification")
+    local grace=one(note,"grace")
     return {type=val(note,"type"),dots=#all(note,"dot"),beams=beams,
         actual=num(tm,"actual-notes"),normal=num(tm,"normal-notes"),
-        voice=val(note,"voice") or "1",grace=one(note,"grace")~=nil,stem=val(note,"stem")}
+        voice=val(note,"voice") or "1",grace=grace~=nil,grace_slash=grace and grace.attr.slash=="yes",stem=val(note,"stem")}
 end
 local pitchclass={C=0,D=2,E=4,F=5,G=7,A=9,B=11}
 local names={{"C",0},{"C",1},{"D",0},{"D",1},{"E",0},{"F",0},{"F",1},{"G",0},{"G",1},{"A",0},{"A",1},{"B",0}}
@@ -80,6 +95,7 @@ function M.read(doc)
         for index,measure in ipairs(all(part,"measure")) do
             local m={number=measure.attr.number or tostring(index),events={},rests={},changes={},directions={},harmony={},duration=0}
             local cursor,previous=0,0
+            local grace_slots={}
             m.initial_clefs, m.initial_keys=copy(clefs),copy(keys)
             for _,item in ipairs(measure.children) do
                 if item.name=="attributes" then
@@ -114,27 +130,43 @@ function M.read(doc)
                     m.duration=math.max(m.duration,start+duration,cursor)
                     local staff=num(item,"staff",1)
                     local p=pitch(item)
-                    local links, marks={}, {}
+                    local links, marks, slides, bends={}, {}, {}, {}
+                    local tremolo
                     local notations=one(item,"notations")
                     for _,n in ipairs(notations and notations.children or {}) do
-                        if n.name=="tied" or n.name=="slur" then
+                        if n.name=="tied" or n.name=="slur" or n.name=="slide" or n.name=="glissando" then
                             links[#links+1]={kind=n.name,type=n.attr.type,number=n.attr.number or "1"}
                         elseif n.name=="fermata" then marks[#marks+1]="fermata"
                         elseif n.name=="articulations" or n.name=="ornaments" or n.name=="technical" then
                             for _,mark in ipairs(n.children) do
-                                if mark.name=="staccato" or mark.name=="staccatissimo" or mark.name=="accent" or mark.name=="strong-accent" or mark.name=="tenuto" or mark.name=="trill-mark" or mark.name=="mordent" or mark.name=="inverted-mordent" or mark.name=="turn" or mark.name=="up-bow" or mark.name=="down-bow" or mark.name=="harmonic" then
+                                if mark.name=="bend" then
+                                    bends[#bends+1]={alter=num(mark,"bend-alter",0),release=one(mark,"release")~=nil,
+                                        pre_bend=one(mark,"pre-bend")~=nil}
+                                elseif mark.name=="wavy-line" then
+                                    links[#links+1]={kind="wavy-line",type=mark.attr.type,number=mark.attr.number or "1"}
+                                elseif M.slide_shapes[mark.name] then slides[#slides+1]=mark.name
+                                elseif mark.name=="tremolo" and (not mark.attr.type or mark.attr.type=="single") then
+                                    tremolo=math.min(8,math.max(0,tonumber(mark.text) or 0))
+                                elseif mark.name=="staccato" or mark.name=="staccatissimo" or mark.name=="accent" or mark.name=="strong-accent" or mark.name=="tenuto" or mark.name=="trill-mark" or mark.name=="mordent" or mark.name=="inverted-mordent" or mark.name=="turn" or mark.name=="up-bow" or mark.name=="down-bow" or mark.name=="harmonic" then
                                     marks[#marks+1]=mark.name
                                 end
                             end
                         end
                     end
+                    if not one(notations,"tied") then
+                        for _,tie in ipairs(all(item,"tie")) do links[#links+1]={kind="tied",type=tie.attr.type} end
+                    end
+                    local notehead=one(item,"notehead")
                     local entry={time=start,duration=duration,staff=staff,pitch=p,rhythm=rhythm(item),
-                        techniques={marks={},links=links,bends={}},staff_marks=marks,clef=clefs[staff],key=keys[staff] or keys[0],transpose=transpose[staff] or transpose[0],
+                        slides=slides,tremolo=tremolo,notehead=val(item,"notehead"),
+                        parenthesized=notehead and notehead.attr.parentheses=="yes",
+                        techniques={marks={},links=links,bends=bends},staff_marks=marks,clef=clefs[staff],key=keys[staff] or keys[0],transpose=transpose[staff] or transpose[0],
                         octave_shift=octave_shift[staff] or 0}
+                    entry.grace_index=M.grace_slot(grace_slots,staff,entry.rhythm,start,one(item,"chord"))
                     if p then mark(staff); m.events[#m.events+1]=entry
                     elseif one(item,"rest") then m.rests[#m.rests+1]=entry end
                 elseif item.name=="direction" then
-                    local d={time=cursor+num(item,"offset",0)/divisions,staff=num(item,"staff",1)}
+                    local d={time=cursor+num(item,"offset",0)/divisions,staff=num(item,"staff",1),dashes={},words_list={}}
                     local sound=one(item,"sound")
                     d.tempo=sound and tonumber(sound.attr.tempo)
                     for _,kind in ipairs(all(item,"direction-type")) do
@@ -156,7 +188,14 @@ function M.read(doc)
                         if dynamics and dynamics.children[1] then d.dynamic=dynamics.children[1].name end
                         local rehearsal=one(kind,"rehearsal")
                         if rehearsal then d.rehearsal=rehearsal.text end
-                        d.words=val(kind,"words") or d.words
+                        for _,word in ipairs(all(kind,"words")) do
+                            local label=(word.text or ""):match("^%s*(.-)%s*$")
+                            d.words_list[#d.words_list+1]=label
+                            d.words=label
+                        end
+                        for _,dash in ipairs(all(kind,"dashes")) do
+                            d.dashes[#d.dashes+1]={type=dash.attr.type,number=dash.attr.number or "1"}
+                        end
                     end
                     m.directions[#m.directions+1]=d
                 elseif item.name=="barline" then
@@ -169,9 +208,13 @@ function M.read(doc)
                     local root=one(item,"root")
                     local bass=one(item,"bass")
                     local kind=one(item,"kind")
+                    local chord_kind=val(item,"kind")
+                    local chord_suffixes={power="5",major="",minor="m",dominant="7",
+                        ["major-seventh"]="maj7",["minor-seventh"]="m7",diminished="dim",augmented="aug",
+                        ["suspended-second"]="sus2",["suspended-fourth"]="sus4"}
                     m.harmony[#m.harmony+1]={time=cursor+num(item,"offset",0)/divisions,staff=num(item,"staff",1),
                         root=val(root,"root-step"),alter=num(root,"root-alter",0),
-                        kind=kind and (kind.attr.text or (kind.text or "")) or "",
+                        kind=kind and (kind.attr.text or chord_suffixes[chord_kind] or chord_kind) or "",
                         bass=val(bass,"bass-step"),bass_alter=num(bass,"bass-alter",0)}
                 end
             end
@@ -226,7 +269,8 @@ function M.match_tab(tab,parts)
                         if not tp and tn.written_pitch then tp=midi(tn.written_pitch)-12 end
                         for i,sn in ipairs(eligible) do
                             if not used[i] and tn.time==sn.time and tn.duration==sn.duration
-                                and tn.rhythm.voice==sn.rhythm.voice and tp==midi(sn.pitch,sn.transpose) then
+                                and tn.rhythm.voice==sn.rhythm.voice and tn.grace_index==sn.grace_index
+                                and tp==midi(sn.pitch,sn.transpose) then
                                 candidates_for_note[#candidates_for_note+1]=i
                             end
                         end
@@ -258,6 +302,9 @@ function M.match_tab(tab,parts)
             note.staff_rhythm=match.rhythm
             note.staff_links=match.techniques.links
             note.staff_marks=match.staff_marks
+            note.slides=match.slides and #match.slides>0 and match.slides or note.slides
+            note.tremolo=match.tremolo or note.tremolo
+            note.notehead=match.notehead or note.notehead
         end
     end
 end

@@ -31,7 +31,8 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
     local staff_space=has_score and font*7.3 or 0
     local top_space=font*2.7+staff_space
     local rhythm_space=show_rhythm~=false and math.max(1,#voices)*font*1.7 or 0
-    local lineheight = (has_tab and gap*5 or 0) + top_space + rhythm_space + font
+    local ring_space=has_tab and #(score.ring_spans or {})>0 and font*.65 or 0
+    local lineheight = (has_tab and gap*5 or 0) + top_space + rhythm_space + ring_space + font
     local pages, lines, line, used, page_height = {}, {}, {}, 0, 0
     local function pushline()
         if #line == 0 then return end
@@ -39,11 +40,15 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
         if has_score then
             for _,fragment in ipairs(line) do
                 for _,group in ipairs(fragment.groups) do
-                    for _,note in ipairs(group.notes) do
-                        if note.written_pitch then
-                            local position=staff_position(note.written_pitch,note.clef,0,font*.7)
-                            upper=math.max(upper,-position-font*2.5)
-                            lower=math.max(lower,position-font*4)
+                    local columns={group}
+                    for _,grace in ipairs(group.graces or {}) do columns[#columns+1]=grace end
+                    for _,column in ipairs(columns) do
+                        for _,note in ipairs(column.notes) do
+                            if note.written_pitch then
+                                local position=staff_position(note.written_pitch,note.clef,0,font*.7)
+                                upper=math.max(upper,-position-font*2.5)
+                                lower=math.max(lower,position-font*4)
+                            end
                         end
                     end
                 end
@@ -66,7 +71,15 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
         for _, event in ipairs(m.events) do
             local group = bytime[event.time]
             if not group then group={time=event.time, notes={}, rests={}}; bytime[event.time]=group; groups[#groups+1]=group end
-            group.notes[#group.notes+1]=event
+            if event.grace_index then
+                group.graces=group.graces or {}
+                local grace=group.graces[event.grace_index]
+                if not grace then
+                    grace={time=event.time,notes={},rests={},is_grace=true}
+                    group.graces[event.grace_index]=grace
+                end
+                grace.notes[#grace.notes+1]=event
+            else group.notes[#group.notes+1]=event end
         end
         for _, rest in ipairs(m.rests or {}) do
             local group=bytime[rest.time]
@@ -77,7 +90,12 @@ function M.paginate(score, width, height, font, show_rhythm, mode)
         for _,group in ipairs(groups) do
             local count=#notation.collect_bends(group.notes)
             local chord_label=(#group.notes>1 and count>0) and .4 or 0
-            group.advance=font*((has_score and 1.65 or 2.25)+math.max(0,count-1)*.95+chord_label)
+            group.grace_width=font*1.1*#(group.graces or {})
+            local extra=0
+            for _,note in ipairs(group.notes) do
+                if note.parenthesized or note.tie_continuation then extra=font*.45; break end
+            end
+            group.advance=font*((has_score and 1.65 or 2.25)+math.max(0,count-1)*.95+chord_label)+extra+group.grace_width
         end
         local first=1
         repeat

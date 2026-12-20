@@ -152,14 +152,6 @@ function Viewer:onClose()
     UIManager:setDirty(nil,"ui")
     return true
 end
-local function bend_label(bend)
-    local v=math.abs(bend.alter or 0)/2
-    local whole=math.floor(v)
-    local fraction=v-whole
-    local glyph=({[.25]="¼",[.5]="½",[.75]="¾"})[fraction]
-    if glyph then return (whole>0 and tostring(whole) or "")..glyph end
-    return v~=0 and tostring(v) or ""
-end
 function Viewer:paintTo(bb,x,y)
     local w,h=self.dimen.w,self.dimen.h
     local f,metrics=self.font,self.metrics
@@ -184,7 +176,7 @@ function Viewer:paintTo(bb,x,y)
             bb:paintRect(math.floor(lineleft),math.floor(ly+(stringno-1)*metrics.gap),math.floor(linelength),2,BB.COLOR_BLACK)
         end end
         local px=lineleft
-        local positions, groups, coordinates, boundaries={}, {}, {}, {}
+        local positions, groups, boundaries={}, {}, {}
         for _,part in ipairs(line) do
             local pw=part.width*scale
             boundaries[#boundaries+1]={x=px,measure=part.measure,side="left",first=part.first}
@@ -202,23 +194,31 @@ function Viewer:paintTo(bb,x,y)
                 local lasttime=math.max(part.end_time or 0,part.groups[n].time)
                 local used,total_advance=0,0
                 for j=1,n-1 do
-                    local distance=((part.groups[j].advance or f*2.25)+(part.groups[j+1].advance or f*2.25))*scale/2
+                    local previous=part.groups[j]
+                    local following=part.groups[j+1]
+                    local distance=((previous.advance or f*2.25)-(previous.grace_width or 0)
+                        +(following.advance or f*2.25)+(following.grace_width or 0))*scale/2
                     total_advance=total_advance+distance
                     if j<i then used=used+distance end
                 end
-                local left_pad=f+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
+                local left_pad=f+(part.groups[1].grace_width or 0)+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
                 local right_pad=f+math.max(0,(part.groups[n].advance or f*2.25)-f*2.25)*scale/2
                 local room=math.max(0,pw-left_pad-right_pad)
                 local minstep=math.min(1,room/math.max(1,total_advance))
                 local extra=math.max(0,room-total_advance*minstep)
                 local fraction=lasttime>firsttime and (group.time-firsttime)/(lasttime-firsttime) or 0
                 local gx=px+left_pad+used*minstep+extra*fraction
-                local point={group=group,x=gx,measure=part.measure,start_time=part.start_time,order=part.measure*1000000+group.time}
-                groups[#groups+1]=point
-                for _,note in ipairs(group.notes) do
-                    local coord={x=gx,y=ly+((note.string or 1)-1)*metrics.gap,note=note,order=note._order}
-                    positions[note]=coord; coordinates[#coordinates+1]=coord
+                local function add_point(column, column_x)
+                    groups[#groups+1]={group=column,x=column_x,measure=part.measure,start_time=part.start_time,
+                        order=part.measure*1000000+column.time}
+                    for _,note in ipairs(column.notes) do
+                        positions[note]={x=column_x,y=ly+((note.string or 1)-1)*metrics.gap}
+                    end
                 end
+                for k,grace in ipairs(group.graces or {}) do
+                    add_point(grace,gx-f*1.1*(#group.graces-k+1))
+                end
+                add_point(group,gx)
             end
             px=px+pw
             if part.last then
@@ -229,6 +229,7 @@ function Viewer:paintTo(bb,x,y)
         if metrics.has_score then
             staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*5.8-line.staff_lower,left=lineleft,right=lineright,
                 measures=self.score.measures,staff=self.score.score_staff or self.score.staff,show_technical=not metrics.has_tab,max_fifths=metrics.max_fifths,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,wedge_spans=self.score.wedge_spans,
+                ring_spans=not metrics.has_tab and self.score.ring_spans or nil,
                 music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,
                 text=function(label,size,tx,ty) text(bb,label,size,tx,ty) end})
         end
@@ -256,6 +257,14 @@ function Viewer:paintTo(bb,x,y)
                 end
             end
         end
+        for _,ring in ipairs(self.score.ring_spans or {}) do
+            local sx,ex=symbols.interval(groups,ring,lineleft,lineright)
+            if sx then
+                local baseline=ly+5*metrics.gap+metrics.rhythm_space+f*.5
+                text(bb,"let ring",f*.4,sx,baseline-f*.35)
+                symbols.dashed(bb,sx+f*1.5,ex,baseline,f)
+            end
+        end
         local beam_lanes, tuplets = {}, {}
         local previous_palm
         for _,point in ipairs(groups) do
@@ -271,12 +280,19 @@ function Viewer:paintTo(bb,x,y)
                 if marks.palm_mute then palm=true end
                 local label=note.muted and "X" or tostring(note.fret)
                 if marks.harmonic=="natural" then label="〈"..label.."〉" end
-                local tw=TextWidget:new{text=label,face=face(f),padding=0}
+                if note.parenthesized or note.tie_continuation then label="("..label..")" end
+                local note_font=group.is_grace and f*.65 or f
+                local tw=TextWidget:new{text=label,face=face(note_font),padding=0}
                 local size=tw:getSize()
                 local nx=math.floor(gx-size.w/2)
                 local ny=math.floor(ly+(note.string-1)*metrics.gap-size.h/2)
                 bb:paintRect(nx-2,ny,math.ceil(size.w+4),math.ceil(size.h),BB.COLOR_WHITE)
                 tw:paintTo(bb,nx,ny); tw:free()
+                local string_y=ly+(note.string-1)*metrics.gap
+                for _,shape in ipairs(note.slides or {}) do
+                    symbols.single_slide(bb,gx,string_y,note_font,shape)
+                end
+                if note.let_ring or note.staff_let_ring then symbols.arc(bb,gx+note_font*.42,gx+note_font*1.25,string_y-note_font*.1,note_font*.25) end
             end
             if pick then symbols.pick(bb,gx,ly-f*1.6,f*.7,pick) end
             if #bendmarks>0 then
@@ -284,8 +300,8 @@ function Viewer:paintTo(bb,x,y)
                 for i,entry in ipairs(bendmarks) do
                     local bx=startx+(i-1)*f*.95
                     if #group.notes>1 then text(bb,tostring(entry.string),f*.32,bx-f*.19,ly-f*1.95,f*.35) end
-                    symbols.bend(bb,bx+f*.12,ly-f*1.7,f*.9,entry.bend.release)
-                    text(bb,bend_label(entry.bend),f*.42,bx+f*.5,ly-f*1.8,f*.85)
+                    symbols.bend(bb,bx+f*.12,ly-f*1.7,f*.9,entry.bend.release,entry.bend.pre_bend)
+                    text(bb,symbols.bend_label(entry.bend),f*.42,bx+f*.5,ly-f*1.8,f*.85)
                 end
             end
             if markers.v then symbols.wave(bb,gx-f*.25,gx+f*.35,ly-f*.7,f*.65); markers.v=nil end
@@ -304,7 +320,7 @@ function Viewer:paintTo(bb,x,y)
                 end
                 previous_palm=gx
             else previous_palm=nil end
-            if self.show_rhythm then
+            if self.show_rhythm and not group.is_grace then
                 local byvoice={}
                 for _,note in ipairs(group.notes) do byvoice[note.rhythm.voice]=byvoice[note.rhythm.voice] or note end
                 for _,rest in ipairs(group.rests) do rest.is_rest=true; byvoice[rest.rhythm.voice]=byvoice[rest.rhythm.voice] or rest end

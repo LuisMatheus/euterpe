@@ -1,0 +1,8 @@
+/KindleMusic-v*.zip
+__pycache__/
+*.pyc
+*.swp
+*~
+/.agents/
+/.codex/
+/.aws/

@@ -36,6 +36,53 @@ local function value(node,name)
     return n and (n.text or ""):match("^%s*(.-)%s*$")
 end
 local function number(node,name,default) return tonumber(value(node,name)) or default end
+local function technique_data(note)
+    local result={links={}, marks={}, bends={}}
+    local notations=child(note,"notations")
+    local technical=notations and child(notations,"technical")
+    local function span(node,kind)
+        result.links[#result.links+1]={kind=kind, type=node.attr.type, number=node.attr.number or "1", text=(node.text or ""):match("^%s*(.-)%s*$")}
+    end
+    local has_tied=false
+    for _, node in ipairs(notations and notations.children or {}) do
+        if node.name=="slide" or node.name=="glissando" or node.name=="tied" then
+            span(node,node.name)
+            if node.name=="tied" then has_tied=true end
+        end
+        if node.name=="ornaments" then
+            for _, ornament in ipairs(node.children) do
+                if ornament.name=="wavy-line" and not child(node,"trill-mark") then span(ornament,"wavy-line") end
+            end
+        end
+    end
+    if not has_tied then for _,tie in ipairs(children(note,"tie")) do span(tie,"tied") end end
+    for _, node in ipairs(technical and technical.children or {}) do
+        if node.name=="hammer-on" or node.name=="pull-off" then span(node,node.name)
+        elseif node.name=="tap" then result.marks.tap=(node.text or ""):match("^%s*(.-)%s*$")
+        elseif node.name=="up-bow" then result.marks.pick="up"
+        elseif node.name=="down-bow" then result.marks.pick="down"
+        elseif node.name=="harmonic" then result.marks.harmonic=child(node,"artificial") and "artificial" or "natural"
+        elseif node.name=="bend" then
+            result.bends[#result.bends+1]={alter=number(node,"bend-alter",0), release=child(node,"release")~=nil, pre_bend=child(node,"pre-bend")~=nil}
+        elseif node.name=="other-technical" then
+            local label=(node.text or ""):match("^%s*(.-)%s*$")
+            local lower=label:lower()
+            if lower=="p.m." or lower=="p.m" or lower=="palm mute" then result.marks.palm_mute=true
+            elseif lower=="vibrato" then result.marks.vibrato=true end
+        end
+    end
+    return result
+end
+local function rhythm_data(note)
+    local beams={}
+    for _, b in ipairs(children(note,"beam")) do
+        beams[#beams+1]={number=tonumber(b.attr.number) or 1, value=(b.text or ""):match("^%s*(.-)%s*$")}
+    end
+    local tm=child(note,"time-modification")
+    return {type=value(note,"type"), dots=#children(note,"dot"), beams=beams,
+        actual=number(tm,"actual-notes"), normal=number(tm,"normal-notes"),
+        voice=value(note,"voice") or "1", grace=child(note,"grace")~=nil}
+end
 function M.parse(xml)
     local ok, result = pcall(function()
         local doc = parse(xml)
@@ -44,24 +91,43 @@ function M.parse(xml)
         local choices = {}
         local first_error
         for _, part in ipairs(children(doc,"part")) do
-            local tabstaff, fallback, divisions = nil,nil,1
+            local tabstaves, tabseen, fallbacks, fallbackseen, divisions = {},{},{},{},1
             local measures = {}
             local staff_lines = {}
+            local current_time
             for mi, measure in ipairs(children(part,"measure")) do
-                local attrs = child(measure,"attributes")
-                if attrs then
-                    divisions = number(attrs,"divisions",divisions)
-                    for _, details in ipairs(children(attrs,"staff-details")) do
-                        staff_lines[tonumber(details.attr.number) or 1] = number(details,"staff-lines",staff_lines[tonumber(details.attr.number) or 1])
-                    end
-                    for _, clef in ipairs(children(attrs,"clef")) do
-                        if value(clef,"sign") == "TAB" then tabstaff=tonumber(clef.attr.number) or 1 end
-                    end
-                end
-                local events, missing, cursor, previous, furthest = {},{},0,0,0,0
+                local measure_time=current_time
+                local time_change=false
+                local events, rests, directions, missing, cursor, previous, furthest = {},{},{},{},0,0,0
                 for _, item in ipairs(measure.children) do
-                    if item.name == "backup" then cursor=cursor-number(item,"duration",0)/divisions
+                    if item.name=="attributes" then
+                        divisions = number(item,"divisions",divisions)
+                        if divisions<=0 then error("Divisões musicais inválidas.") end
+                        local time=child(item,"time")
+                        if time then
+                            current_time={beats=value(time,"beats"),beat_type=value(time,"beat-type")}
+                            if cursor==0 then measure_time=current_time end
+                            time_change=true
+                        end
+                        for _, details in ipairs(children(item,"staff-details")) do
+                            local staffno=tonumber(details.attr.number) or 1
+                            staff_lines[staffno]=number(details,"staff-lines",staff_lines[staffno])
+                        end
+                        for _, clef in ipairs(children(item,"clef")) do
+                            if value(clef,"sign")=="TAB" then
+                                local staffno=tonumber(clef.attr.number) or 1
+                                if not tabseen[staffno] then tabseen[staffno]=true; tabstaves[#tabstaves+1]=staffno end
+                            end
+                        end
+                    elseif item.name == "backup" then cursor=cursor-number(item,"duration",0)/divisions
                     elseif item.name == "forward" then cursor=cursor+number(item,"duration",0)/divisions
+                    elseif item.name == "direction" then
+                        local d={time=cursor+number(item,"offset",0)/divisions,staff=number(item,"staff",1), words={}, dashes={}}
+                        for _,dtype in ipairs(children(item,"direction-type")) do
+                            for _,word in ipairs(children(dtype,"words")) do d.words[#d.words+1]=(word.text or ""):match("^%s*(.-)%s*$") end
+                            for _,dash in ipairs(children(dtype,"dashes")) do d.dashes[#d.dashes+1]={type=dash.attr.type,number=dash.attr.number or "1"} end
+                        end
+                        directions[#directions+1]=d
                     elseif item.name == "note" then
                         local start=child(item,"chord") and previous or cursor
                         local dur=number(item,"duration",0)/divisions
@@ -72,34 +138,45 @@ function M.parse(xml)
                         local stringno=technical and tonumber(value(technical,"string"))
                         local fret=technical and tonumber(value(technical,"fret"))
                         local staff=number(item,"staff",1)
-                        if stringno and fret and stringno>=1 and stringno<=6 and fret>=0 and stringno%1==0 and fret%1==0 then
-                            fallback=fallback or staff
-                            events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff}
-                        elseif not child(item,"rest") and not child(item,"unpitched") then
+                        local muted=value(item,"notehead")=="x"
+                        if stringno and (fret or muted) and stringno>=1 and stringno<=6 and (not fret or fret>=0) and stringno%1==0 and (not fret or fret%1==0) then
+                            if not fallbackseen[staff] then fallbackseen[staff]=true; fallbacks[#fallbacks+1]=staff end
+                            local techniques=technique_data(item)
+                            events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff,
+                                rhythm=rhythm_data(item), techniques=techniques,
+                                muted=muted}
+                        elseif child(item,"rest") then
+                            rests[#rests+1]={time=start,duration=dur,staff=staff,rhythm=rhythm_data(item)}
+                        elseif not child(item,"unpitched") then
                             missing[staff]=true
                         end
                     end
                 end
-                measures[#measures+1]={number=measure.attr.number or tostring(mi),events=events,missing=missing,duration=furthest}
+                measures[#measures+1]={number=measure.attr.number or tostring(mi),events=events,rests=rests,directions=directions,missing=missing,duration=furthest,time_signature=measure_time,time_change=time_change}
             end
-            local staff=tabstaff or fallback
-            local found=false
-            if staff and (not staff_lines[staff] or staff_lines[staff]==6) then
-                for _,m in ipairs(measures) do
-                    local filtered={}
-                    for _,e in ipairs(m.events) do if e.staff==staff then filtered[#filtered+1]=e; found=true end end
-                    m.events=filtered
-                end
-            end
-            if found then
-                local problem
-                for _,m in ipairs(measures) do
-                    if m.missing[staff] then problem="Falta corda ou casa no compasso "..m.number.."."; break end
-                end
-                if problem then
-                    first_error = first_error or problem
-                else
-                    choices[#choices+1]={title=title, measures=measures, has_tab=tabstaff~=nil}
+            local staves={}
+            for _,staff in ipairs(tabstaves) do staves[#staves+1]=staff end
+            for _,staff in ipairs(fallbacks) do if not tabseen[staff] then staves[#staves+1]=staff end end
+            for _,staff in ipairs(staves) do
+                if not staff_lines[staff] or staff_lines[staff]==6 then
+                    local selected,found,problem={},false,nil
+                    for _,m in ipairs(measures) do
+                        local copy={}
+                        for k,v in pairs(m) do copy[k]=v end
+                        copy.events,copy.rests={},{}
+                        for _,e in ipairs(m.events) do
+                            if e.staff==staff then copy.events[#copy.events+1]=e; found=true end
+                        end
+                        for _,rest in ipairs(m.rests) do
+                            if rest.staff==staff then copy.rests[#copy.rests+1]=rest end
+                        end
+                        if m.missing[staff] and not problem then problem="Falta corda ou casa no compasso "..m.number.."." end
+                        selected[#selected+1]=copy
+                    end
+                    if found then
+                        if problem then first_error=first_error or problem
+                        else choices[#choices+1]={title=title,measures=selected,has_tab=not not tabseen[staff],staff=staff} end
+                    end
                 end
             end
         end

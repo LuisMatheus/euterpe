@@ -168,7 +168,7 @@ function M.parse(xml)
                             if not fallbackseen[staff] then fallbackseen[staff]=true; fallbacks[#fallbacks+1]=staff end
                             local techniques=technique_data(item)
                             events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff,
-                                rhythm=rhythm, techniques=techniques,grace_index=grace_index,slides=techniques.slides,
+                                rhythm=rhythm, lyrics=scorexml.read_lyrics(item), techniques=techniques,grace_index=grace_index,slides=techniques.slides,
                                 muted=muted,pitch=pitch_data(item),notehead=value(item,"notehead"),
                                 parenthesized=notehead and notehead.attr.parentheses=="yes"}
                         elseif child(item,"rest") then

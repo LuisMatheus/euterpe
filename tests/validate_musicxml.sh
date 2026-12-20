@@ -9,3 +9,4 @@ xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de clave
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de articulações.musicxml"
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de expressão na guitarra.musicxml"
 xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de ritmo e comentários.musicxml"
+xmllint --nonet --noout --schema "$MUSICXML_SCHEMA" "KindleMusic/Estudo de letra e tablatura.musicxml"

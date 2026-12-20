@@ -101,7 +101,21 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
             end
             offset=offset+fragment.width*scale
         end
-        local row_height=lineheight+upper+lower+annotation_height
+        local verse_set={}
+        if has_tab then
+            for _,fragment in ipairs(line) do for _,group in ipairs(fragment.groups) do
+                for _,note in ipairs(group.notes) do for _,lyric in ipairs(note.lyrics or {}) do verse_set[lyric.verse]=true end end
+            end end
+        end
+        line.lyric_verses={}
+        for verse in pairs(verse_set) do line.lyric_verses[#line.lyric_verses+1]=verse end
+        table.sort(line.lyric_verses,function(a,b)
+            local na,nb=tonumber(a),tonumber(b)
+            if na and nb and na~=nb then return na<nb end
+            return a<b
+        end)
+        local lyric_height=#line.lyric_verses*font*.9
+        local row_height=lineheight+upper+lower+annotation_height+lyric_height
         local usable=height-font*(has_score and 6.7 or 8)
         if #lines>0 and page_height+row_height>usable then
             pages[#pages+1]=lines
@@ -154,6 +168,11 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
                 if note.parenthesized or note.tie_continuation then extra=font*.45; break end
             end
             group.advance=font*((has_score and 1.65 or 2.25)+math.max(0,count-1)*.95+chord_label)+extra+group.grace_width
+            if has_tab then
+                for _,note in ipairs(group.notes) do for _,lyric in ipairs(note.lyrics or {}) do
+                    group.advance=math.max(group.advance,font*(.36*#lyric.text+1.1)+group.grace_width)
+                end end
+            end
         end
         local first=1
         repeat
@@ -179,6 +198,6 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
     end
     pushline()
     if #lines>0 then pages[#pages+1]=lines end
-    return pages, {margin=margin,gap=gap,lineheight=lineheight,top_space=top_space,voices=voices,rhythm_space=rhythm_space,staff_space=staff_space,has_score=has_score,has_tab=has_tab,max_fifths=max_fifths}
+    return pages, {margin=margin,gap=gap,lineheight=lineheight,top_space=top_space,voices=voices,rhythm_space=rhythm_space,ring_space=ring_space,staff_space=staff_space,has_score=has_score,has_tab=has_tab,max_fifths=max_fifths}
 end
 return M

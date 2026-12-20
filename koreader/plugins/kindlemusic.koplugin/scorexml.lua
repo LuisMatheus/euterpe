@@ -28,6 +28,20 @@ local function val(node,name)
     return c and (c.text or ""):match("^%s*(.-)%s*$")
 end
 local function num(node,name,default) return tonumber(val(node,name)) or default end
+function M.read_lyrics(note)
+    local result={}
+    for _,lyric in ipairs(all(note,"lyric")) do
+        local pieces={}
+        for _,node in ipairs(lyric.children) do
+            if node.name=="text" or node.name=="elision" then pieces[#pieces+1]=(node.text or "") end
+        end
+        local label=table.concat(pieces):match("^%s*(.-)%s*$")
+        if label~="" then
+            result[#result+1]={verse=lyric.attr.number or "1",text=label,syllabic=val(lyric,"syllabic") or "single"}
+        end
+    end
+    return result
+end
 local function copy(t) local x={} for k,v in pairs(t) do x[k]=v end return x end
 local function pitch(note)
     local p=one(note,"pitch")
@@ -170,7 +184,7 @@ function M.read(doc)
                         for _,tie in ipairs(all(item,"tie")) do links[#links+1]={kind="tied",type=tie.attr.type} end
                     end
                     local notehead=one(item,"notehead")
-                    local entry={time=start,duration=duration,staff=staff,pitch=p,rhythm=rhythm(item),
+                    local entry={time=start,duration=duration,staff=staff,pitch=p,rhythm=rhythm(item),lyrics=M.read_lyrics(item),
                         slides=slides,tremolo=tremolo,notehead=val(item,"notehead"),
                         parenthesized=notehead and notehead.attr.parentheses=="yes",
                         techniques={marks={},links=links,bends=bends},staff_marks=marks,clef=clefs[staff],key=keys[staff] or keys[0],transpose=transpose[staff] or transpose[0],
@@ -309,6 +323,7 @@ function M.match_tab(tab,parts)
         m.score_metadata=selected.part.measures[mi]
         for _,note in ipairs(m.events) do
             local match=selected.mapping[note]
+            if #note.lyrics==0 then note.lyrics=match.lyrics end
             note.written_pitch=copy(match.pitch)
             note.written_pitch.octave=note.written_pitch.octave-(match.octave_shift or 0)
             note.clef,note.key=match.clef,match.key

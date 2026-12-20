@@ -402,6 +402,28 @@ function Viewer:paintTo(bb,x,y)
             local by=beam.y+f*.70-(level-1)*f*.12
             symbols.line(bb,beam.x,by,math.min(lineright,beam.x+f*.4),by,math.max(2,f*.08))
         end
+        local verse_rows={}
+        for i,verse in ipairs(line.lyric_verses or {}) do verse_rows[verse]=i end
+        for _,point in ipairs(groups) do
+            local drawn={}
+            if not point.group.is_grace then
+                for _,note in ipairs(point.group.notes) do
+                    for _,lyric in ipairs(note.lyrics or {}) do
+                        local row=verse_rows[lyric.verse]
+                        if row and not drawn[lyric.verse] then
+                            local label=lyric.text..((lyric.syllabic=="begin" or lyric.syllabic=="middle") and "-" or "")
+                            local widget=TextWidget:new{text=label,face=face(f*.55),padding=0,fgcolor=BB.COLOR_BLACK}
+                            local size=widget:getSize()
+                            local lx=math.max(lineleft,math.min(lineright-size.w,point.x-size.w/2))
+                            local baseline=ly+5*metrics.gap+metrics.rhythm_space+metrics.ring_space+f*.3+(row-1)*f*.9
+                            widget:paintTo(bb,math.floor(lx),math.floor(baseline))
+                            widget:free()
+                            drawn[lyric.verse]=true
+                        end
+                    end
+                end
+            end
+        end
         end -- tablature
     end
     text(bb,"‹",header,x+metrics.margin,y+h-f*1.4)

@@ -1,6 +1,7 @@
 -- MusicXML tablature reader. Times are measured in quarter notes.
 local M = {}
 local sax = require("slaxml")
+local scorexml = require("scorexml")
 local function parse(xml)
     -- MusicXML commonly includes an external DTD. Do not access the network.
     if xml:find("<!DOCTYPE[^>]*%[") then error("DTD interna não suportada.") end
@@ -98,8 +99,12 @@ function M.parse(xml)
         if doc.name ~= "score-partwise" then error("O arquivo precisa ser MusicXML score-partwise.") end
         local title = value(child(doc,"work"),"work-title") or value(doc,"movement-title") or "Sem título"
         local choices = {}
+        local standard = scorexml.read(doc)
+        local part_index = 0
+        local saw_tab = false
         local first_error
         for _, part in ipairs(children(doc,"part")) do
+            part_index = part_index + 1
             local tabstaves, tabseen, fallbacks, fallbackseen, divisions = {},{},{},{},1
             local measures = {}
             local staff_lines = {}
@@ -124,6 +129,7 @@ function M.parse(xml)
                         end
                         for _, clef in ipairs(children(item,"clef")) do
                             if value(clef,"sign")=="TAB" then
+                                saw_tab = true
                                 local staffno=tonumber(clef.attr.number) or 1
                                 if not tabseen[staffno] then tabseen[staffno]=true; tabstaves[#tabstaves+1]=staffno end
                             end
@@ -184,13 +190,46 @@ function M.parse(xml)
                     end
                     if found then
                         if problem then first_error=first_error or problem
-                        else choices[#choices+1]={title=title,measures=selected,has_tab=not not tabseen[staff],staff=staff} end
+                        else
+                            for i,m in ipairs(selected) do
+                                local sm=standard[part_index].measures[i]
+                                m.score_metadata=sm
+                                for _,event in ipairs(m.events) do
+                                    event.written_pitch=scorexml.tab_written_pitch(event,sm,staff)
+                                end
+                            end
+                            choices[#choices+1]={title=title,measures=selected,has_tab=not not tabseen[staff],is_tab=true,staff=staff,part_id=part.attr.id}
+                        end
                     end
                 end
             end
         end
-        for _, score in ipairs(choices) do if score.has_tab then return score end end
-        if choices[1] then return choices[1] end
+        for _, score in ipairs(choices) do
+            if score.has_tab then scorexml.match_tab(score,standard); return score end
+        end
+        if choices[1] then scorexml.match_tab(choices[1],standard); return choices[1] end
+        if not saw_tab then
+            for _,part in ipairs(standard) do
+                for _,staff in ipairs(part.order) do
+                    local selected={}
+                    for _,m in ipairs(part.measures) do
+                        local events,rests={},{}
+                        for _,e in ipairs(m.events) do
+                            if e.staff==staff then
+                                e.written_pitch={}
+                                for k,v in pairs(e.pitch) do e.written_pitch[k]=v end
+                                e.written_pitch.octave=e.written_pitch.octave-(e.octave_shift or 0)
+                                events[#events+1]=e
+                            end
+                        end
+                        for _,e in ipairs(m.rests) do if e.staff==staff then rests[#rests+1]=e end end
+                        selected[#selected+1]={number=m.number,events=events,rests=rests,
+                            directions={},duration=m.duration,time_signature=m.time_signature,score_metadata=m}
+                    end
+                    if #selected>0 then return {title=title,measures=selected,staff=staff,is_tab=false} end
+                end
+            end
+        end
         error(first_error or "Nenhuma tablatura de seis cordas com corda e casa foi encontrada.")
     end)
     if ok then return result end

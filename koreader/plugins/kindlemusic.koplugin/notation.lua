@@ -1,7 +1,11 @@
 -- Resolve notation spans independently from pagination and drawing.
 local M={}
 local function span_key(note, link)
-    return table.concat({link.kind, link.number or "1", note.rhythm.voice or "1", note.string},":")
+    local identity=note.string
+    if not identity and note.pitch then
+        identity=table.concat({note.pitch.step,note.pitch.octave,note.pitch.alter or 0},",")
+    end
+    return table.concat({link.kind, link.number or "1", note.rhythm.voice or "1", tostring(identity or "score")},":")
 end
 -- Preserve bends on each string of a chord while suppressing duplicate notation.
 function M.collect_bends(notes)
@@ -24,6 +28,7 @@ function M.collect_bends(notes)
 end
 function M.prepare(score)
     local active, spans, muted = {}, {}, false
+    local staff_active, staff_spans = {}, {}
     local dash_kind={}
     for mi, measure in ipairs(score.measures) do
         local ordered={}
@@ -55,6 +60,14 @@ function M.prepare(score)
                 local note=entry.note
                 note._order=mi*1000000+note.time
                 if muted then note.techniques.marks.palm_mute=true end
+                for _,link in ipairs(note.staff_links or {}) do
+                    local key=span_key(note,link)
+                    if link.type=="start" then staff_active[key]=note
+                    elseif link.type=="stop" and staff_active[key] then
+                        staff_spans[#staff_spans+1]={kind=link.kind,from=staff_active[key],to=note}
+                        staff_active[key]=nil
+                    end
+                end
                 for _,link in ipairs(note.techniques.links) do
                     local key=span_key(note,link)
                     if link.type=="stop" then
@@ -66,6 +79,31 @@ function M.prepare(score)
         end
     end
     score.spans=spans
+    score.staff_spans=score.score_staff and staff_spans or spans
+    score.octave_spans={}
+    local octave_active={}
+    for mi,measure in ipairs(score.measures) do
+        local metadata=measure.score_metadata
+        for _,d in ipairs(metadata and metadata.directions or {}) do
+            local shift=d.octave_shift
+            if shift and d.staff==(score.score_staff or score.staff) then
+                local order=mi*1000000+d.time
+                local id=shift.number
+                if shift.type=="up" or shift.type=="down" then
+                    octave_active[id]={start=order,kind=shift.type,size=shift.size}
+                elseif shift.type=="stop" and octave_active[id] then
+                    local active_shift=octave_active[id]
+                    active_shift.finish=order
+                    score.octave_spans[#score.octave_spans+1]=active_shift
+                    octave_active[id]=nil
+                end
+            end
+        end
+    end
+    for _,pending in pairs(octave_active) do
+        pending.finish=math.huge
+        score.octave_spans[#score.octave_spans+1]=pending
+    end
     return score
 end
 return M

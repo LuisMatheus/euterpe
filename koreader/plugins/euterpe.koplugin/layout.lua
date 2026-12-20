@@ -141,7 +141,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
         end)
         local lyric_height=#line.lyric_verses*font*.9
         local row_height=lineheight+upper+lower+annotation_height+lyric_height
-        local usable=height-font*(has_score and 6.7 or 8)
+        local usable=height-font*(has_score and 8.7 or 10)
         if #lines>0 and page_height+row_height>usable then
             pages[#pages+1]=lines
             lines,page_height={},0

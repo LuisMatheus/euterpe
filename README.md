@@ -1,11 +1,11 @@
 # Euterpe
 
-Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.0.0 foi desenvolvida para KOReader v2025.04 e testada na resolução de um Kindle Paperwhite de 12ª geração.
+Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.1.0 foi desenvolvida para KOReader v2025.04 e testada na resolução de um Kindle Paperwhite de 12ª geração.
 
 ## Instalação
 
 1. Feche o KOReader e conecte o Kindle por USB.
-2. Extraia `Euterpe-v1.0.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
+2. Extraia `Euterpe-v1.1.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
 3. Ejete o Kindle com segurança, desconecte o cabo e escolha **Euterpe** no KUAL.
 
 Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Euterpe** do gerenciador de arquivos do KOReader. Na pasta `Euterpe`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.
@@ -14,12 +14,14 @@ Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferrame
 
 - Toque no topo ou deslize para baixo para abrir o menu. Toque fora ou deslize para cima para fechá-lo.
 - Toque nas laterais da tela para avançar ou voltar uma página.
-- O menu oferece Biblioteca, Legenda, Exibição e ajuste de tamanho A− e A+.
+- O menu oferece Biblioteca, Legenda, Exibição e Sair. Os botões A− e A+ ficam no rodapé.
 - O tamanho e o modo de exibição mantêm o trecho atual visível sempre que possível.
 
 ## Atualização de Kindle Music
 
 Feche o KOReader e faça uma cópia de segurança da pasta `KindleMusic`. Copie suas músicas para `Euterpe`, preservando arquivos com o mesmo nome e conteúdo diferente. Instale o pacote e remova os diretórios antigos `extensions/kindlemusic` e `koreader/plugins/kindlemusic.koplugin` para evitar atalhos duplicados. As configurações anteriores são importadas automaticamente quando ainda não houver uma configuração Euterpe correspondente. Mantenha a pasta antiga até conferir todas as músicas.
+
+A imagem de descanso usa uma gravura de 1878 em domínio público, disponível no [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Euterpe_-_the_Greek_muse_of_music_and_lyric_poetry.jpg). Ela aparece enquanto o Euterpe estiver aberto em dispositivos compatíveis.
 
 ## Formatos e limitações
 

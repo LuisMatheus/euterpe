@@ -21,9 +21,33 @@ local string_name = require("scorexml").string_name
 local TextViewer = require("ui/widget/textviewer")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local RenderText = require("ui/rendertext")
+local Event = require("ui/event")
+local Screensaver = require("ui/screensaver")
 
 local Screen = Device.screen
 local MUSIC_DIR = os.getenv("EUTERPE_DIR") or "/mnt/us/Euterpe"
+local image_path=debug.getinfo(1,"S").source:gsub("^@",""):gsub("main.lua$","euterpe.jpg")
+local session_active=false
+local original_setup=Screensaver.setup
+local function euterpe_setup(self,event,...)
+    original_setup(self,event,...)
+    if session_active and not event and lfs.attributes(image_path,"mode")=="file" then
+        self.screensaver_type="random_image"
+        self.image_file=image_path
+        self.image=nil
+        self.screensaver_background="white"
+        self.show_message=false
+        self.overlay_message=nil
+    end
+end
+local function stop_session()
+    session_active=false
+    if Screensaver.setup==euterpe_setup then Screensaver.setup=original_setup end
+end
+local function exit_app()
+    stop_session()
+    UIManager:nextTick(function() UIManager:broadcastEvent(Event:new("Exit")) end)
+end
 local Viewer = InputContainer:extend{ name = "euterpe_viewer" }
 local font_path=debug.getinfo(1,"S").source:gsub("^@",""):gsub("main.lua$","Bravura.otf")
 local font_list=require("fontlist"):getFontList()
@@ -44,10 +68,10 @@ end
 local function face(size)
     return Font:getFace("cfont", math.max(1,math.floor(size * 100 / Screen:scaleBySize(100) + 0.5)))
 end
-local function text(bb, label, size, x, y, max_width)
+local function text(bb, label, size, x, y, max_width, color)
     local widget = TextWidget:new{
         text=tostring(label), face=face(size),
-        fgcolor=BB.COLOR_BLACK, padding=0, max_width=max_width,
+        fgcolor=color or BB.COLOR_BLACK, padding=0, max_width=max_width,
     }
     widget:paintTo(bb, math.floor(x), math.floor(y))
     widget:free()
@@ -77,9 +101,14 @@ function Viewer:init()
             handler=function(ges) if ges.direction=="south" then return self:showMenu() end end},
         {id="euterpe_menu_pan", ges="pan", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
             handler=function(ges) if ges.direction=="south" then return self:showMenu() end end},
-        {id="km_prev", ges="tap", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=.35,ratio_h=.91},
+        {id="euterpe_smaller", ges="tap", screen_zone={ratio_x=.2,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:resize(-1); return true end},
+        {id="euterpe_larger", ges="tap", screen_zone={ratio_x=.6,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:resize(1); return true end},
+        {id="km_prev_footer", ges="tap", screen_zone={ratio_x=0,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:turn(-1); return true end},
+        {id="km_next_footer", ges="tap", screen_zone={ratio_x=.8,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:turn(1); return true end},
+        {id="euterpe_footer_center", ges="tap", screen_zone={ratio_x=.4,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() return true end},
+        {id="km_prev", ges="tap", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=.35,ratio_h=.83},
             handler=function() self:turn(-1); return true end},
-        {id="km_next", ges="tap", screen_zone={ratio_x=.35,ratio_y=.09,ratio_w=.65,ratio_h=.91},
+        {id="km_next", ges="tap", screen_zone={ratio_x=.35,ratio_y=.09,ratio_w=.65,ratio_h=.83},
             handler=function() self:turn(1); return true end},
     })
 end
@@ -97,8 +126,7 @@ function Viewer:showMenu()
         {text="Biblioteca",callback=function() self:onClose() end},
         {text="Legenda",callback=function() self:legend() end},
         {text="Exibição",callback=function() self:chooseMode() end},
-        {text="A−",callback=function() self:resize(-1) end},
-        {text="A+",callback=function() self:resize(1) end},
+        {text="Sair",callback=exit_app},
     }
     local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={entries},show_parent=container,close_callback=close}
     container[1]=menu
@@ -450,6 +478,8 @@ function Viewer:paintTo(bb,x,y)
         end -- tablature
     end
     text(bb,"‹",header,x+metrics.margin,y+h-f*1.4)
+    text(bb,"A−",header,x+w*.25,y+h-f*1.4,nil,self.font<=self.minfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
+    text(bb,"A+",header,x+w*.68,y+h-f*1.4,nil,self.font>=self.maxfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
     text(bb,self.page.." / "..#self.pages,header,x+w*.46,y+h-f*1.4)
     text(bb,"›",header,x+w-metrics.margin-header,y+h-f*1.4)
 end
@@ -475,6 +505,8 @@ function App:open(path)
     UIManager:show(viewer,"ui",viewer.dimen)
 end
 function App:library()
+    session_active=true
+    if Screensaver.setup~=euterpe_setup then original_setup=Screensaver.setup; Screensaver.setup=euterpe_setup end
     local items={}
     local ok, iter, dir=pcall(lfs.dir,MUSIC_DIR)
     if ok and iter then
@@ -489,8 +521,12 @@ function App:library()
         end
     end
     table.sort(items,function(a,b) return a.text:lower()<b.text:lower() end)
-    if #items==0 then message("Nenhuma música encontrada. Copie arquivos MusicXML para a pasta Euterpe."); return end
-    UIManager:show(Menu:new{title="Euterpe — Biblioteca",width=Screen:getWidth(),item_table=items})
+    if #items==0 then stop_session(); message("Nenhuma música encontrada. Copie arquivos MusicXML para a pasta Euterpe."); return end
+    items[#items+1]={text="Sair",callback=exit_app}
+    local library=Menu:new{title="Euterpe — Biblioteca",width=Screen:getWidth(),item_table=items}
+    local parent_on_close=library.onCloseWidget
+    library.onCloseWidget=function(widget) stop_session(); parent_on_close(widget) end
+    UIManager:show(library)
 end
 function App:init()
     self.ui.menu:registerToMainMenu(self)

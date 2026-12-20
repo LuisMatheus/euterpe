@@ -126,9 +126,10 @@ function M.parse(xml)
                         if divisions<=0 then error("Divisões musicais inválidas.") end
                         local time=child(item,"time")
                         if time then
-                            current_time={beats=value(time,"beats"),beat_type=value(time,"beat-type")}
+                            local next_time={beats=value(time,"beats"),beat_type=value(time,"beat-type")}
+                            time_change=not current_time or current_time.beats~=next_time.beats or current_time.beat_type~=next_time.beat_type
+                            current_time=next_time
                             if cursor==0 then measure_time=current_time end
-                            time_change=true
                         end
                         for _, details in ipairs(children(item,"staff-details")) do
                             local staffno=tonumber(details.attr.number) or 1

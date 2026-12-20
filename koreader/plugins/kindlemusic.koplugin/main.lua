@@ -175,7 +175,7 @@ function Viewer:paintTo(bb,x,y)
     for _,line in ipairs(self.pages[self.page] or {}) do
         local ly=top+line.y
         local lineleft=x+metrics.margin
-        local annotation_y=ly-metrics.top_space-(line.staff_lower or 0)-(line.staff_upper or 0)-(line.annotation_height or 0)
+        local annotation_y=metrics.has_score and metrics.has_tab and (ly-f*2.7-(line.annotation_height or 0)) or (ly-metrics.top_space-(line.staff_lower or 0)-(line.staff_upper or 0)-(line.annotation_height or 0))
         for _,annotation in ipairs(line.annotations or {}) do
             local box=TextBoxWidget:new{text=annotation.text,face=face(f*.48),width=math.floor(annotation.width)}
             box:paintTo(bb,math.floor(lineleft+annotation.x),math.floor(annotation_y))
@@ -209,13 +209,13 @@ function Viewer:paintTo(bb,x,y)
             boundaries[#boundaries+1]={x=px,measure=part.measure,side="left",first=part.first}
             if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
             if part.first then
-                text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*7.3-line.staff_lower) or (ly-f*2.65),pw-8)
+                text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*7.3-line.staff_lower-(metrics.has_tab and line.annotation_height or 0)) or (ly-f*2.65),pw-8)
                 local m=self.score.measures[part.measure]
                 if part.show_tab_time then
                     for i,digit in ipairs({m.time_signature.beats,m.time_signature.beat_type}) do
-                        local widget=TextWidget:new{text=tostring(digit),face=face(f*.9),padding=0,fgcolor=BB.COLOR_BLACK}
+                        local widget=TextWidget:new{text=tostring(digit),face=face(f*1.9),padding=0,fgcolor=BB.COLOR_BLACK}
                         local size=widget:getSize()
-                        local tx=math.floor(px+f*.65-size.w/2)
+                        local tx=math.floor(px+part.meter_width/2-size.w/2)
                         local ty=math.floor(ly+(i==1 and 1.25 or 3.75)*metrics.gap-size.h/2)
                         bb:paintRect(tx-2,ty,math.ceil(size.w+4),math.ceil(size.h),BB.COLOR_WHITE)
                         widget:paintTo(bb,tx,ty)
@@ -236,7 +236,7 @@ function Viewer:paintTo(bb,x,y)
                     total_advance=total_advance+distance
                     if j<i then used=used+distance end
                 end
-                local left_pad=f+(part.show_tab_time and f*1.25 or 0)+(part.groups[1].grace_width or 0)+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
+                local left_pad=f+(part.meter_width or 0)+(part.groups[1].grace_width or 0)+(metrics.has_score and f*(1.4+.22*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
                 local right_pad=f+math.max(0,(part.groups[n].advance or f*2.25)-f*2.25)*scale/2
                 local room=math.max(0,pw-left_pad-right_pad)
                 local minstep=math.min(1,room/math.max(1,total_advance))
@@ -262,7 +262,7 @@ function Viewer:paintTo(bb,x,y)
             end
         end
         if metrics.has_score then
-            staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*5.8-line.staff_lower,left=lineleft,right=lineright,
+            staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*5.8-line.staff_lower-(metrics.has_tab and line.annotation_height or 0),left=lineleft,right=lineright,
                 measures=self.score.measures,staff=self.score.score_staff or self.score.staff,external_annotations=true,show_technical=not metrics.has_tab,max_fifths=metrics.max_fifths,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,wedge_spans=self.score.wedge_spans,
                 ring_spans=not metrics.has_tab and self.score.ring_spans or nil,
                 music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,

@@ -36,6 +36,30 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
     local ring_space=has_tab and #(score.ring_spans or {})>0 and font*.65 or 0
     local lineheight = (has_tab and gap*5 or 0) + top_space + rhythm_space + ring_space + font
     local pages, lines, line, used, page_height = {}, {}, {}, 0, 0
+    local tempos, previous_tempo={},nil
+    local beats={whole="𝅝",half="𝅗𝅥",quarter="♩",eighth="♪",["16th"]="𝅘𝅥𝅯",["32nd"]="𝅘𝅥𝅰"}
+    local lengths={whole=4,half=2,quarter=1,eighth=.5,["16th"]=.25,["32nd"]=.125}
+    for mi,m in ipairs(score.measures) do
+        local bytime={}
+        for _,metadata in ipairs({m.score_metadata or {},m.tab_metadata or {}}) do
+            for _,d in ipairs(metadata.directions or {}) do
+                if d.tempo and d.tempo>0 and (not bytime[d.time] or (d.beat_unit and not bytime[d.time].beat_unit)) then bytime[d.time]=d end
+            end
+        end
+        local times={}
+        for t in pairs(bytime) do times[#times+1]=t end
+        table.sort(times)
+        tempos[mi]={}
+        for _,t in ipairs(times) do
+            local d=bytime[t]
+            local dots=d.beat_dots or 0
+            local quarter=d.tempo*(lengths[d.beat_unit or 'quarter'] or 1)*(2-1/(2^dots))
+            if previous_tempo~=quarter then
+                tempos[mi][#tempos[mi]+1]={time=t,label=(beats[d.beat_unit] or "♩")..string.rep(".",dots).." = "..d.tempo}
+                previous_tempo=quarter
+            end
+        end
+    end
     local function pushline()
         if #line == 0 then return end
         local upper,lower=0,0
@@ -78,6 +102,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
         end
         for _,fragment in ipairs(line) do
             local m=score.measures[fragment.measure]
+            for _,tempo in ipairs(tempos[fragment.measure]) do add_annotation(fragment,tempo.time,tempo.label) end
             local sources={}
             if m.score_metadata then sources[#sources+1]=m.score_metadata end
             if m.tab_metadata and m.tab_metadata~=m.score_metadata then sources[#sources+1]=m.tab_metadata end
@@ -178,7 +203,8 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
         repeat
             local last=first-1
             local show_tab_time=has_tab and first==1 and (mi==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type
-            local partwidth=font*(has_score and (4.1+.15*max_fifths) or 3)+(show_tab_time and font*1.25 or 0)
+            local meter_width=show_tab_time and font*(1.1+math.max(#m.time_signature.beats,#m.time_signature.beat_type)*.8) or 0
+            local partwidth=font*(has_score and (4.1+.15*max_fifths) or 3)+meter_width
             while last<#groups and partwidth+groups[last+1].advance<=available do
                 partwidth=partwidth+groups[last+1].advance
                 last=last+1
@@ -186,7 +212,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
             if last<first and #groups>0 then last=first; partwidth=available end
             if used+partwidth>available then pushline() end
             local fragment={measure=mi, number=m.number, groups={}, width=partwidth, duration=m.duration,
-                first=first==1, last=last==#groups, show_tab_time=not not show_tab_time,
+                first=first==1, last=last==#groups, show_tab_time=not not show_tab_time,meter_width=meter_width,
                 start_time=first==1 and 0 or (groups[first] and groups[first].time or 0),
                 end_time=last==#groups and m.duration or groups[last+1].time}
             for i=first,last do fragment.groups[#fragment.groups+1]=groups[i] end

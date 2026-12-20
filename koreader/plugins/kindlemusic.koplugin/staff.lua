@@ -198,7 +198,7 @@ function M.draw(bb, groups, boundaries, opt)
             end
             for _,d in ipairs(metadata.directions) do
                 if d.time>=(point.start_time or 0) and point.group.time>=d.time and not displayed_annotations[d] then
-                    if d.tempo then opt.text("♩ = "..d.tempo,f*.5,point.x,top-f*3.1) end
+                    if d.tempo and not opt.external_annotations then opt.text("♩ = "..d.tempo,f*.5,point.x,top-f*3.1) end
                     if not opt.external_annotations then
                         if d.rehearsal then opt.text(d.rehearsal,f*.6,point.x,top-f*3.8) end
                         if d.words and d.words:lower():gsub("[%s%.]","")~="letring" then opt.text(d.words,f*.45,point.x,top-f*2.65) end

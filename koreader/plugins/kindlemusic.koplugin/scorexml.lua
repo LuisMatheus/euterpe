@@ -129,7 +129,11 @@ function M.read(doc)
                     divisions=num(item,"divisions",divisions)
                     if divisions<=0 then error("Divisões musicais inválidas.") end
                     local tm=one(item,"time")
-                    if tm then current_time={beats=val(tm,"beats"),beat_type=val(tm,"beat-type")}; m.time_change=true end
+                    if tm then
+                        local next_time={beats=val(tm,"beats"),beat_type=val(tm,"beat-type")}
+                        m.time_change=not current_time or current_time.beats~=next_time.beats or current_time.beat_type~=next_time.beat_type
+                        current_time=next_time
+                    end
                     for _,c in ipairs(all(item,"clef")) do
                         local staff=tonumber(c.attr.number) or 1
                         local sign=val(c,"sign")
@@ -198,7 +202,7 @@ function M.read(doc)
                     d.tempo=sound and tonumber(sound.attr.tempo)
                     for _,kind in ipairs(all(item,"direction-type")) do
                         local metro=one(kind,"metronome")
-                        if metro then d.beat_unit=val(metro,"beat-unit"); d.tempo=num(metro,"per-minute",d.tempo) end
+                        if metro then d.beat_unit=val(metro,"beat-unit"); d.beat_dots=#all(metro,"beat-unit-dot"); d.tempo=num(metro,"per-minute",d.tempo) end
                         local shift=one(kind,"octave-shift")
                         if shift then
                             d.octave_shift={type=shift.attr.type,size=tonumber(shift.attr.size) or 8,number=shift.attr.number or "1"}
@@ -225,6 +229,9 @@ function M.read(doc)
                         end
                     end
                     m.directions[#m.directions+1]=d
+                elseif item.name=="sound" then
+                    local tempo=tonumber(item.attr.tempo)
+                    if tempo and tempo>0 then m.directions[#m.directions+1]={time=cursor,staff=1,dashes={},words_list={},tempo=tempo} end
                 elseif item.name=="barline" then
                     m.barlines=m.barlines or {}
                     local repeat_sign=one(item,"repeat")

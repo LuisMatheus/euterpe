@@ -1,8 +1,17 @@
 -- Arrange whole bars when possible. Split only between simultaneous-note groups.
 local notation=require("notation")
+local staff_position=require("scorexml").position
 local M = {}
-function M.paginate(score, width, height, font, show_rhythm)
-    local margin = math.floor(font * 1.4)
+function M.paginate(score, width, height, font, show_rhythm, mode)
+    local max_fifths=0
+    if mode=="both" or mode=="score" then
+        for _,m in ipairs(score.measures) do
+            if m.score_metadata then
+                for _,key in pairs(m.score_metadata.keys) do max_fifths=math.max(max_fifths,math.min(7,math.abs(key.fifths or 0))) end
+            end
+        end
+    end
+    local margin = math.floor(font * ((mode=="both" or mode=="score") and math.max(4.5,3+.4*max_fifths) or 1.4))
     local gap = math.floor(font * 1.3)
     local available = math.max(font * 6, width - 2 * margin)
     local voice_set, voices = {}, {}
@@ -17,16 +26,40 @@ function M.paginate(score, width, height, font, show_rhythm)
         end
     end
     table.sort(voices)
-    local top_space=font*2.7
+    local has_score=mode=="both" or mode=="score"
+    local has_tab=mode~="score"
+    local staff_space=has_score and font*10 or 0
+    local top_space=font*2.7+staff_space
     local rhythm_space=show_rhythm~=false and math.max(1,#voices)*font*1.7 or 0
-    local lineheight = gap*5 + top_space + rhythm_space + font
-    local rows = math.max(1, math.floor((height - font * 8) / lineheight))
-    local pages, lines, line, used = {}, {}, {}, 0
+    local lineheight = (has_tab and gap*5 or 0) + top_space + rhythm_space + font
+    local pages, lines, line, used, page_height = {}, {}, {}, 0, 0
     local function pushline()
         if #line == 0 then return end
-        lines[#lines+1] = line
-        line, used = {}, 0
-        if #lines >= rows then pages[#pages+1] = lines; lines = {} end
+        local upper,lower=0,0
+        if has_score then
+            for _,fragment in ipairs(line) do
+                for _,group in ipairs(fragment.groups) do
+                    for _,note in ipairs(group.notes) do
+                        if note.written_pitch then
+                            local position=staff_position(note.written_pitch,note.clef,0,font*.7)
+                            upper=math.max(upper,-position-font*2.5)
+                            lower=math.max(lower,position-font*4)
+                        end
+                    end
+                end
+            end
+        end
+        local row_height=lineheight+upper+lower
+        local usable=height-font*(has_score and 6.7 or 8)
+        if #lines>0 and page_height+row_height>usable then
+            pages[#pages+1]=lines
+            lines,page_height={},0
+        end
+        line.y=page_height+upper+lower
+        line.staff_lower=lower
+        lines[#lines+1]=line
+        page_height=page_height+row_height
+        line,used={},0
     end
     for mi, m in ipairs(score.measures) do
         local groups, bytime = {}, {}
@@ -49,7 +82,7 @@ function M.paginate(score, width, height, font, show_rhythm)
         local first=1
         repeat
             local last=first-1
-            local partwidth=font*3
+            local partwidth=font*(has_score and (4.5+.35*max_fifths) or 3)
             while last<#groups and partwidth+groups[last+1].advance<=available do
                 partwidth=partwidth+groups[last+1].advance
                 last=last+1
@@ -69,6 +102,6 @@ function M.paginate(score, width, height, font, show_rhythm)
     end
     pushline()
     if #lines>0 then pages[#pages+1]=lines end
-    return pages, {margin=margin,gap=gap,lineheight=lineheight,top_space=top_space,voices=voices,rhythm_space=rhythm_space}
+    return pages, {margin=margin,gap=gap,lineheight=lineheight,top_space=top_space,voices=voices,rhythm_space=rhythm_space,staff_space=staff_space,has_score=has_score,has_tab=has_tab,max_fifths=max_fifths}
 end
 return M

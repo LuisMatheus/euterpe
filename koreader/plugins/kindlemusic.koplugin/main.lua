@@ -14,11 +14,28 @@ local archive = require("archive")
 local layout = require("layout")
 local notation = require("notation")
 local symbols = require("symbols")
+local staff = require("staff")
 local TextViewer = require("ui/widget/textviewer")
+local RenderText = require("ui/rendertext")
 
 local Screen = Device.screen
 local MUSIC_DIR = os.getenv("KINDLE_MUSIC_DIR") or "/mnt/us/KindleMusic"
 local Viewer = InputContainer:extend{ name = "kindlemusic_viewer" }
+local font_path=debug.getinfo(1,"S").source:gsub("^@",""):gsub("main.lua$","Bravura.otf")
+local font_list=require("fontlist"):getFontList()
+local found_music_font=false
+for _,path in ipairs(font_list) do if path==font_path then found_music_font=true end end
+if not found_music_font then font_list[#font_list+1]=font_path end
+local function music_text(bb,label,size,x,baseline,center)
+    local size_unscaled=math.max(1,math.floor(size*100/Screen:scaleBySize(100)+0.5))
+    local music_face=Font:getFace("Bravura.otf",size_unscaled)
+    if not music_face then return end
+    if center then
+        local dimensions=RenderText:sizeUtf8Text(0,1000,music_face,label)
+        x=x-dimensions.x/2
+    end
+    RenderText:renderUtf8Text(bb,math.floor(x),math.floor(baseline),music_face,label,true,false,BB.COLOR_BLACK)
+end
 
 local function face(size)
     return Font:getFace("cfont", math.max(1,math.floor(size * 100 / Screen:scaleBySize(100) + 0.5)))
@@ -38,6 +55,9 @@ function Viewer:init()
     self.maxfont=Screen:scaleBySize(30)
     self.font=math.max(self.minfont, math.min(self.maxfont,self.font))
     self.show_rhythm=G_reader_settings:nilOrTrue("kindlemusic_rhythm")
+    self.mode=G_reader_settings:readSetting("kindlemusic_mode") or (self.show_rhythm and "tab_rhythm" or "tab")
+    if not self.score.is_tab then self.mode="score" end
+    self.show_rhythm=self.mode=="tab_rhythm"
     self.page=1
     self:repaginate()
     self:registerTouchZones({
@@ -45,8 +65,8 @@ function Viewer:init()
             handler=function() self:onClose(); return true end},
         {id="km_legend", ges="tap", screen_zone={ratio_x=.22,ratio_y=0,ratio_w=.19,ratio_h=.09},
             handler=function() self:legend(); return true end},
-        {id="km_rhythm", ges="tap", screen_zone={ratio_x=.41,ratio_y=0,ratio_w=.21,ratio_h=.09},
-            handler=function() self:toggleRhythm(); return true end},
+        {id="km_display", ges="tap", screen_zone={ratio_x=.41,ratio_y=0,ratio_w=.21,ratio_h=.09},
+            handler=function() self:chooseMode(); return true end},
         {id="km_smaller", ges="tap", screen_zone={ratio_x=.62,ratio_y=0,ratio_w=.18,ratio_h=.09},
             handler=function() self:resize(-1); return true end},
         {id="km_larger", ges="tap", screen_zone={ratio_x=.8,ratio_y=0,ratio_w=.2,ratio_h=.09},
@@ -58,14 +78,14 @@ function Viewer:init()
     })
 end
 function Viewer:repaginate(measure, time)
-    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm)
+    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm, self.mode)
     self.page=math.max(1,math.min(self.page,#self.pages))
     if measure then
         for i,page in ipairs(self.pages) do
             for _,line in ipairs(page) do
                 for _,fragment in ipairs(line) do
                     if fragment.measure==measure then
-                        if time==nil or #fragment.groups==0 then self.page=i; return end
+                        if time==nil or #fragment.groups==0 or (time>=fragment.start_time and time<fragment.end_time) then self.page=i; return end
                         for _,group in ipairs(fragment.groups) do
                             if group.time==time then self.page=i; return end
                         end
@@ -93,10 +113,34 @@ function Viewer:toggleRhythm()
     self:repaginate(measure,time)
     UIManager:setDirty(self,"ui")
 end
+function Viewer:setMode(mode)
+    local measure,time=self:anchor()
+    self.mode=mode
+    self.show_rhythm=mode=="tab_rhythm"
+    if self.score.is_tab then G_reader_settings:saveSetting("kindlemusic_mode",mode) end
+    self:repaginate(measure,time)
+    UIManager:setDirty(self,"ui")
+end
+function Viewer:chooseMode()
+    local viewer=self
+    local entries={}
+    local modes={{"Partitura + TAB","both"},{"Somente partitura","score"},{"TAB + ritmo","tab_rhythm"},{"Somente TAB","tab"}}
+    local dialog
+    for _,item in ipairs(modes) do
+        if viewer.score.is_tab or item[2]=="score" then
+            local mode=item[2]
+            entries[#entries+1]={text=item[1]..(viewer.mode==mode and " ✓" or ""),callback=function()
+                UIManager:close(dialog); viewer:setMode(mode)
+            end}
+        end
+    end
+    dialog=Menu:new{title="Exibição",width=Screen:getWidth(),item_table=entries}
+    UIManager:show(dialog)
+end
 function Viewer:legend()
     UIManager:show(TextViewer:new{
         title="Legenda — Kindle Music",
-        text="Π  Palhetada para baixo\nV  Palhetada para cima\nT ou +  Tapping\n\n5 / 7  Slide ascendente\n7 \\ 5  Slide descendente\nH  Hammer-on\nP  Pull-off\nArco  Ligadura de duração\n\n↑  Bend; ½ equivale a um semitom\n↓  Release\nEm acordes, o número pequeno ao lado da seta indica a corda.\n~  Vibrato\n〈12〉  Harmônico natural\nA.H.  Harmônico artificial\nX  Nota abafada\nP.M. — Palm mute\n\nRitmo abaixo das cordas mostra hastes, barras, pausas, pontos e tercinas. Toque em Ritmo para ocultar ou mostrar.",
+        text="Π  Palhetada para baixo\nV  Palhetada para cima\nT ou +  Tapping\n\n5 / 7  Slide ascendente\n7 \\ 5  Slide descendente\nH  Hammer-on\nP  Pull-off\nArco  Ligadura de duração\n\n↑  Bend; ½ equivale a um semitom\n↓  Release\nEm acordes, o número pequeno ao lado da seta indica a corda.\n~  Vibrato\n〈12〉  Harmônico natural\nA.H.  Harmônico artificial\nX  Nota abafada\nP.M. — Palm mute\n\nRitmo abaixo das cordas mostra hastes, barras, pausas, pontos e tercinas. Toque em Exibição para escolher o modo.",
     })
 end
 function Viewer:turn(direction)
@@ -123,32 +167,33 @@ function Viewer:paintTo(bb,x,y)
     local header=Screen:scaleBySize(11)
     text(bb,"‹ Livros",header,x+10,y+10,w*.21)
     text(bb,"Legenda",header,x+w*.23,y+10,w*.17)
-    text(bb,self.show_rhythm and "Ritmo ✓" or "Ritmo",header,x+w*.42,y+10,w*.19)
+    text(bb,"Exibição",header,x+w*.42,y+10,w*.19)
     text(bb,"A−",header,x+w*.66,y+10,w*.12)
     text(bb,"A+",header,x+w*.85,y+10,w*.12)
     text(bb,self.score.title,math.floor(f*.9),x+metrics.margin,y+f*2,w-2*metrics.margin)
     local top=y+f*4.8+metrics.top_space
-    for row,line in ipairs(self.pages[self.page] or {}) do
-        local ly=top+(row-1)*metrics.lineheight
+    for _,line in ipairs(self.pages[self.page] or {}) do
+        local ly=top+line.y
         local lineleft=x+metrics.margin
         local total=0
         for _,part in ipairs(line) do total=total+part.width end
         local scale=math.min(1.5,(w-2*metrics.margin)/total)
         local linelength=total*scale
         local lineright=lineleft+linelength
-        for stringno=1,6 do
+        if metrics.has_tab then for stringno=1,6 do
             bb:paintRect(math.floor(lineleft),math.floor(ly+(stringno-1)*metrics.gap),math.floor(linelength),2,BB.COLOR_BLACK)
-        end
+        end end
         local px=lineleft
-        local positions, groups, coordinates={}, {}, {}
+        local positions, groups, coordinates, boundaries={}, {}, {}, {}
         for _,part in ipairs(line) do
             local pw=part.width*scale
-            bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK)
+            boundaries[#boundaries+1]={x=px}
+            if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
             if part.first then
-                text(bb,part.number,math.floor(f*.5),px+4,ly-f*2.65,pw-8)
+                text(bb,part.number,math.floor(f*.5),px+4,metrics.has_score and (ly-f*9.4) or (ly-f*2.65),pw-8)
                 local m=self.score.measures[part.measure]
                 if (part.measure==1 or m.time_change) and m.time_signature and m.time_signature.beats and m.time_signature.beat_type then
-                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+f*1.3,ly-f*2.65,pw-f*1.5)
+                    text(bb,m.time_signature.beats.."/"..m.time_signature.beat_type,math.floor(f*.48),px+(metrics.has_score and f*(.6+.35*metrics.max_fifths) or f*.25),metrics.has_score and (ly-f*7) or (ly-f*2.65),pw-f*1.5)
                 end
             end
             local n=#part.groups
@@ -161,23 +206,33 @@ function Viewer:paintTo(bb,x,y)
                     total_advance=total_advance+distance
                     if j<i then used=used+distance end
                 end
-                local left_pad=f+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
+                local left_pad=f+(metrics.has_score and f*(1.5+.35*metrics.max_fifths) or 0)+math.max(0,(part.groups[1].advance or f*2.25)-f*2.25)*scale/2
                 local right_pad=f+math.max(0,(part.groups[n].advance or f*2.25)-f*2.25)*scale/2
                 local room=math.max(0,pw-left_pad-right_pad)
                 local minstep=math.min(1,room/math.max(1,total_advance))
                 local extra=math.max(0,room-total_advance*minstep)
                 local fraction=lasttime>firsttime and (group.time-firsttime)/(lasttime-firsttime) or 0
                 local gx=px+left_pad+used*minstep+extra*fraction
-                local point={group=group,x=gx,order=part.measure*1000000+group.time}
+                local point={group=group,x=gx,measure=part.measure,order=part.measure*1000000+group.time}
                 groups[#groups+1]=point
                 for _,note in ipairs(group.notes) do
-                    local coord={x=gx,y=ly+(note.string-1)*metrics.gap,note=note,order=note._order}
+                    local coord={x=gx,y=ly+((note.string or 1)-1)*metrics.gap,note=note,order=note._order}
                     positions[note]=coord; coordinates[#coordinates+1]=coord
                 end
             end
             px=px+pw
-            if part.last then bb:paintRect(math.floor(px-2),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
+            if part.last then
+                boundaries[#boundaries+1]={x=px-2}
+                if metrics.has_tab then bb:paintRect(math.floor(px-2),math.floor(ly),2,math.floor(5*metrics.gap),BB.COLOR_BLACK) end
+            end
         end
+        if metrics.has_score then
+            staff.draw(bb,groups,boundaries,{font=f,gap=f*.7,top=ly-f*8-line.staff_lower,left=lineleft,right=lineright,
+                measures=self.score.measures,staff=self.score.score_staff or self.score.staff,spans=self.score.staff_spans,octave_spans=self.score.octave_spans,
+                music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,
+                text=function(label,size,tx,ty) text(bb,label,size,tx,ty) end})
+        end
+        if metrics.has_tab then
         local firstorder=groups[1] and groups[1].order
         local lastorder=groups[#groups] and groups[#groups].order
         for _,span in ipairs(self.score.spans or {}) do
@@ -295,6 +350,7 @@ function Viewer:paintTo(bb,x,y)
             local by=beam.y+(level-1)*f*.12
             symbols.line(bb,beam.x,by,math.min(lineright,beam.x+f*.4),by,math.max(2,f*.08))
         end
+        end -- tablature
     end
     text(bb,"‹",header,x+metrics.margin,y+h-f*1.4)
     text(bb,self.page.." / "..#self.pages,header,x+w*.46,y+h-f*1.4)
@@ -317,7 +373,7 @@ function App:open(path)
     local data,err=readfile(path)
     if not data then message("Não foi possível abrir o arquivo.\n"..tostring(err)); return end
     local score,problem=parser.parse(data)
-    if not score then message("Não foi possível ler a tablatura.\n"..tostring(problem)); return end
+    if not score then message("Não foi possível ler a música.\n"..tostring(problem)); return end
     UIManager:show(Viewer:new{score=notation.prepare(score)})
 end
 function App:library()

@@ -106,19 +106,29 @@ function Viewer:init()
     self.reading_options=G_reader_settings:readSetting("euterpe_reading_options") or {spacing=100,top=0,bottom=0}
     self:repaginate()
     self:registerTouchZones({
-        {id="euterpe_practice_tap", ges="tap", overrides={"euterpe_menu_tap"}, screen_zone={ratio_x=.7,ratio_y=0,ratio_w=.3,ratio_h=.09},
-            handler=function() if self.practice_active then self:pausePractice(); UIManager:setDirty(self,'ui'); return true end; return self:showPractice() end},
         {id="euterpe_menu_tap", ges="tap", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
             handler=function() return self:showMenu() end},
         {id="euterpe_menu_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
             handler=function(ges) if ges.direction=="south" then return self:showMenu() end end},
         {id="euterpe_menu_pan", ges="pan", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
             handler=function(ges) if ges.direction=="south" then return self:showMenu() end end},
-        {id="euterpe_smaller", ges="tap", screen_zone={ratio_x=.2,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:resize(-1); return true end},
-        {id="euterpe_larger", ges="tap", screen_zone={ratio_x=.6,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:resize(1); return true end},
-        {id="km_prev_footer", ges="tap", screen_zone={ratio_x=0,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:turn(-1); return true end},
-        {id="km_next_footer", ges="tap", screen_zone={ratio_x=.8,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() self:turn(1); return true end},
-        {id="euterpe_footer_center", ges="tap", screen_zone={ratio_x=.4,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() return self:showSettings() end},
+        {id="euterpe_smaller", ges="tap", screen_zone={ratio_x=.15,ratio_y=.92,ratio_w=.15,ratio_h=.08}, handler=function() self:resize(-1); return true end},
+        {id="euterpe_larger", ges="tap", screen_zone={ratio_x=.5,ratio_y=.92,ratio_w=.15,ratio_h=.08}, handler=function() self:resize(1); return true end},
+        {id="km_prev_footer", ges="tap", screen_zone={ratio_x=0,ratio_y=.92,ratio_w=.15,ratio_h=.08}, handler=function() self:turn(-1); return true end},
+        {id="km_next_footer", ges="tap", screen_zone={ratio_x=.88,ratio_y=.92,ratio_w=.12,ratio_h=.08}, handler=function() self:turn(1); return true end},
+        {id="euterpe_footer_center", ges="tap", screen_zone={ratio_x=.3,ratio_y=.92,ratio_w=.2,ratio_h=.08}, handler=function() return self:showSettings() end},
+        {id="euterpe_practice_toggle", ges="tap", screen_zone={ratio_x=.65,ratio_y=.92,ratio_w=.23,ratio_h=.08}, handler=function() return self:togglePracticeBar() end},
+        {id="euterpe_practice_bar", ges="tap", overrides={"km_prev","km_next"}, screen_zone={ratio_x=0,ratio_y=.72,ratio_w=1,ratio_h=.20}, handler=function(ges)
+            if not self.practice_bar then return false end
+            local x,y=ges.pos.x/self.dimen.w,ges.pos.y/self.dimen.h
+            if y<.80 then return true end
+            if y<.86 then
+                local action=x<.25 and 'a' or x<.50 and 'b' or x<.75 and 'clear' or 'settings'
+                return self:practiceAction(action)
+            end
+            local action=x<.2 and 'less' or x<.60 and 'play' or x<.8 and 'stop' or 'more'
+            return self:practiceAction(action)
+        end},
         {id="euterpe_settings_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=.92,ratio_w=1,ratio_h=.08}, handler=function(ges) if ges.direction=="north" then return self:showSettings() end end},
         {id="euterpe_continuous_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=1,ratio_h=.83}, handler=function(ges)
             if self.reading_options.continuous and (ges.direction=="north" or ges.direction=="south") then self:turn(ges.direction=="north" and 1 or -1); return true end
@@ -154,7 +164,7 @@ function Viewer:showMenu()
         {text="Exibição",callback=function() self:chooseMode() end},
         {text="Sair",callback=exit_app},
         {text="Instrumentos",callback=function() self:chooseInstrument() end},
-        {text="Treino",callback=function() close(); self:showPractice() end},
+        {text="Treino",callback=function() close(); if not self.practice_bar then self:togglePracticeBar() end end},
     }
     local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={entries},show_parent=container,close_callback=close}
     container[1]=menu
@@ -256,6 +266,13 @@ function Viewer:showSettings()
     return true
 end
 function Viewer:repaginate(measure, time)
+    if self.practice_bar and (self.dimen.w>self.dimen.h or self.mode=="both") then
+        local limit=Screen:scaleBySize(self.mode=="both" and self.dimen.w>self.dimen.h and 13 or 18)
+        if self.font>limit then
+            self.practice_original_font=self.practice_original_font or self.font
+            self.font=limit
+        end
+    end
     self:pauseAutoturn(true)
     self:pausePractice(true)
     local function measure_annotation(label,width,size)
@@ -264,11 +281,12 @@ function Viewer:repaginate(measure, time)
         box:free()
         return height
     end
-    local top_adjust=math.max(0,self.dimen.h*.09+self.font*2-self.font*4.8)
-    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h-top_adjust, self.font, self.show_rhythm, self.mode, measure_annotation,self.reading_options)
+    local top_adjust=math.max(0,self.dimen.h*.06+self.font*2-self.font*4.8)
+    local bar_height=self.practice_bar and (self.dimen.h*.20+self.font*8) or 0
+    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h-top_adjust-bar_height, self.font, self.show_rhythm, self.mode, measure_annotation,self.reading_options)
     self.metrics.top_adjust=top_adjust
     if self.reading_options.continuous then
-        local usable=self.dimen.h-top_adjust-self.font*(self.metrics.has_score and 8.7 or 10)-(self.reading_options.top or 0)-(self.reading_options.bottom or 0)
+        local usable=self.dimen.h-top_adjust-bar_height-self.font*(self.metrics.has_score and 8.7 or 10)-(self.reading_options.top or 0)-(self.reading_options.bottom or 0)
         self.pages=layout.continuous(self.pages,usable)
     end
     self.page=math.max(1,math.min(self.page,#self.pages))
@@ -292,6 +310,7 @@ function Viewer:anchor()
     return fragment and fragment.measure, fragment and fragment.groups[1] and fragment.groups[1].time
 end
 function Viewer:resize(direction)
+    self.practice_original_font=nil
     self:pauseAutoturn(true)
     local measure,time=self:anchor()
     self.font=math.max(self.minfont,math.min(self.maxfont,self.font+direction*Screen:scaleBySize(self.font<Screen:scaleBySize(13) and 1 or 2)))
@@ -549,7 +568,6 @@ function Viewer:paintTo(bb,x,y)
     bb:paintRect(x,y,w,h,BB.COLOR_WHITE)
     local header=Screen:scaleBySize(11)
     text(bb,"☰ Menu",header,x+10,y+10,w*.3)
-    text(bb,self.practice_active and "Ⅱ Treino" or "▶ Treino",header,x+w*.72,y+10,w*.27)
     text(bb,self.score.title,math.floor(f*.9),x+metrics.margin,y+f*2,w-2*metrics.margin)
     if self.score.part_name and self.score.part_name~="" then
         text(bb,self.score.part_name,math.floor(f*.55),x+metrics.margin,y+f*3.2,w-2*metrics.margin)
@@ -603,14 +621,6 @@ function Viewer:paintTo(bb,x,y)
                 measure=part.measure,time=part.start_time or 0}
             self.cursor_regions[#self.cursor_regions+1]={kind='measure',measure=part.measure,first=part.start_time,last=part.end_time,
                 rect=Geom:new{x=math.floor(px),y=math.floor(ly-f*1.8),w=math.max(1,math.floor(pw)),h=math.max(2,math.floor(f*.18))}}
-            local pstate=self:practiceState()
-            if pstate.selection=='measure' and part.first then
-                for _,label in ipairs({'a','b'}) do
-                    if pstate[label] and pstate[label].measure==part.measure then
-                        text(bb,label:upper(),math.floor(f*.65),px+(label=='a' and 2 or f*.8),ly-f*2.65)
-                    end
-                end
-            end
             boundaries[#boundaries+1]={x=px,measure=part.measure,side="left",first=part.first}
             if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(((self.score.string_count or 6)-1)*metrics.gap),BB.COLOR_BLACK) end
             if part.first then
@@ -677,16 +687,11 @@ function Viewer:paintTo(bb,x,y)
         for _,point in ipairs(groups) do
             if not point.group.is_grace and (#point.group.notes>0 or #point.group.rests>0) then
                 local py1=ly-(metrics.has_score and f*7 or f*1.5)
-                local py2=ly+(metrics.has_tab and ((self.score.string_count or 6)-1)*metrics.gap+f*2 or f*2)
+                local py2=ly+(metrics.has_tab and ((self.score.string_count or 6)-1)*metrics.gap+f*2 or -f*2)
                 self.practice_points[#self.practice_points+1]={x=point.x,y1=py1,y2=py2,measure=point.measure,time=point.group.time}
                 self.cursor_regions[#self.cursor_regions+1]={kind='note',measure=point.measure,time=point.group.time,
                     rect=Geom:new{x=math.floor(point.x-f*.2),y=math.floor(ly-f*1.8),w=math.max(2,math.floor(f*.4)),h=math.max(3,math.floor(f*.4))}}
-                for _,label in ipairs({'a','b'}) do
-                    local mark=practice_state[label]
-                    if practice_state.selection~='measure' and mark and mark.measure==point.measure and mark.time==point.group.time then
-                        text(bb,label:upper(),math.floor(f*.65),point.x,ly-f*2.65)
-                    end
-                end
+
             end
         end
         if metrics.has_tab then
@@ -849,12 +854,64 @@ function Viewer:paintTo(bb,x,y)
                 end
             end
         end
+        do
+            local state=self:practiceState()
+            local function order(measure,position) return measure*1000000+(position or 0) end
+            local a=state.a and order(state.a.measure,state.a.time)
+            local b=state.b and order(state.b.measure,state.b.time)
+            if a or b then
+                local first=line[1]
+                local last=line[#line]
+                local line_start=order(first.measure,first.start_time)
+                local line_end=order(last.measure,last.end_time)
+                local ax,bx
+                for _,point in ipairs(groups) do
+                    if not point.group.is_grace then
+                        local p=order(point.measure,point.group.time)
+                        if a and p==a then ax=point.x end
+                        if b and p==b then bx=point.x end
+                    end
+                end
+                if state.selection=='measure' then
+                    for _,boundary in ipairs(boundaries) do
+                        if state.a and boundary.measure==state.a.measure and boundary.side=='left' and boundary.first then ax=boundary.x end
+                        if state.b and boundary.measure==state.b.measure and boundary.side=='right' and boundary.last then bx=boundary.x end
+                    end
+                end
+                local marker_y=math.floor(ly-f*3.6)
+                local function marker(label,at)
+                    if not at then return end
+                    text(bb,label,math.floor(f*.9),at,marker_y-f, f*1.5)
+                    bb:paintRect(math.floor(at),marker_y,2,math.max(2,math.floor(f*3.4)),BB.COLOR_BLACK)
+                end
+                marker('A',ax);marker('B',bx and ax and math.abs(bx-ax)<f*.6 and bx+f*.7 or bx)
+                if a and b and line_end>=a and line_start<=b then
+                    local left=ax or lineleft
+                    local right=bx or lineright
+                    if right>left then bb:paintRect(math.floor(left),marker_y,math.max(1,math.floor(right-left)),2,BB.COLOR_BLACK) end
+                end
+            end
+        end
     end
-    text(bb,"‹",header,x+metrics.margin,y+h-f*1.4)
-    text(bb,"A−",header,x+w*.25,y+h-f*1.4,nil,self.font<=self.minfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
-    text(bb,"A+",header,x+w*.68,y+h-f*1.4,nil,self.font>=self.maxfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
-    text(bb,(self.autoturn_active and "▶ " or "")..self.page.." / "..#self.pages,header,x+w*.46,y+h-f*1.4)
-    text(bb,"›",header,x+w-metrics.margin-header,y+h-f*1.4)
+    local footer_y=y+h*.94
+    text(bb,'‹',header,x+w*.05,footer_y)
+    text(bb,'A−',header,x+w*.18,footer_y)
+    text(bb,self.page..' / '..#self.pages,header,x+w*.34,footer_y)
+    text(bb,'A+',header,x+w*.54,footer_y)
+    text(bb,self.practice_bar and 'Fechar' or 'Treino',header,x+w*.68,footer_y)
+    text(bb,'›',header,x+w*.92,footer_y)
+    if self.practice_bar then
+        local state=self:practiceState()
+        local function marker(p) return p and tostring(self.score.measures[p.measure].number or p.measure) or '—' end
+        bb:paintRect(x,math.floor(y+h*.72),w,2,BB.COLOR_BLACK)
+        text(bb,'A: '..marker(state.a)..'   B: '..marker(state.b)..'    '..(state.percent or 100)..'%  ·  Volta '..tostring((self.practice_turns or 0)+1),header,x+w*.04,y+h*.725,w*.92)
+        if self.practice_message then text(bb,self.practice_message,header,x+w*.04,y+h*.765,w*.92) end
+        for i,label in ipairs({'Marcar A','Marcar B','Limpar','Ajustes'}) do text(bb,label,header,x+w*((i-1)*.25+.02),y+h*.81,w*.23) end
+        for i,label in ipairs({'−',self.practice_active and 'Pausar' or (self.practice_resume and 'Retomar' or 'Iniciar'), 'Parar','+'}) do
+            local pos=({.08,.28,.63,.88})[i]
+            text(bb,label,header,x+w*pos,y+h*.87,w*.23,(i==2 and (not state.a or not state.b) and not self.practice_active) and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
+        end
+    end
     local count=self.practice_count or self.autoturn_count
     if count then
         local big=Screen:scaleBySize(26)
@@ -863,9 +920,7 @@ function Viewer:paintTo(bb,x,y)
         text(bb,"Prepare-se   "..count.beat.." / "..count.beats,big,bx+header,by,math.floor(w*.6-header*2))
         local bar=count.bar and ("Compasso "..count.bar.." de "..count.bars.."   ") or ""
         text(bb,bar.."♩ = "..math.floor(count.bpm+.5),header,bx+header,by+big*1.5,math.floor(w*.6-header*2))
-    elseif self.practice_cursor then
-        text(bb,"Treino  ♩ = "..math.floor(self.practice_cursor.bpm+.5).."  ·  volta "..tostring((self.practice_turns or 0)+1),header,x+w*.15,y+h*.87,w*.7)
-    end
+        end
     local region=self:cursorRegion()
     if region then bb:invertRect(region.x,region.y,region.w,region.h); self.cursor_display=region end
 end

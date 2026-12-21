@@ -41,13 +41,17 @@ function M.install(Viewer)
                 if not dist or delta<dist then closest,dist=p,delta end
             end
         end
-        if not closest then UIManager:show(InfoMessage:new{text='Toque em uma nota ou pausa da tablatura.'}); return true end
+        if not closest then self.practice_message='Toque em uma nota ou pausa.'; UIManager:setDirty(self,'ui'); return true end
         local point={measure=closest.measure,time=state.selection=='measure' and 0 or closest.time}
+        local prior=state[self.practice_select]
         state[self.practice_select]=point
         if state.a and state.b and practice.compare(state.a,state.b)>0 then
-            state[self.practice_select]=nil
-            UIManager:show(InfoMessage:new{text='O início deve vir antes do fim.'})
-        else self:savePractice() end
+            state[self.practice_select]=prior
+            self.practice_message='A deve vir antes de B. Toque novamente.'
+            UIManager:setDirty(self,'ui'); return true
+        end
+        self.practice_message=(self.practice_select=='a' and 'A' or 'B')..' marcado no compasso '..tostring(point.measure)
+        self:savePractice()
         self.practice_select=nil
         UIManager:setDirty(self,'ui')
         return true
@@ -134,6 +138,39 @@ function M.install(Viewer)
         if page then self.page=page end
         prepare()
     end
+    function Viewer:togglePracticeBar()
+        local measure,position=self:anchor()
+        self.practice_bar=not self.practice_bar
+        if not self.practice_bar and self.practice_original_font then
+            self.font=self.practice_original_font
+            self.practice_original_font=nil
+        end
+        self.practice_select=nil
+        self:repaginate(measure,position)
+        UIManager:setDirty(self,'ui')
+        return true
+    end
+    function Viewer:practiceAction(action)
+        local state=self:practiceState()
+        if action=='a' or action=='b' then
+            self:pausePractice(true)
+            self.practice_select=action
+            self.practice_message='Toque na nota ou compasso para marcar '..action:upper()
+        elseif action=='clear' then
+            self:pausePractice(true); state.a=nil; state.b=nil; self.practice_select=nil; self.practice_message=nil; self:savePractice()
+        elseif action=='settings' then self:showPractice(); return true
+        elseif action=='play' then
+            if self.practice_active then self:pausePractice()
+            elseif state.a and state.b then self:startPractice()
+            else self.practice_message='Marque A e B para iniciar.' end
+        elseif action=='stop' then self:pausePractice(true)
+        elseif action=='less' or action=='more' then
+            self:pausePractice(true)
+            state.percent=math.max(25,math.min(200,(state.percent or 100)+(action=='less' and -5 or 5)))
+            self:savePractice()
+        end
+        UIManager:setDirty(self,'ui'); return true
+    end
     function Viewer:showPractice()
         self:pauseAutoturn()
         self:pausePractice()
@@ -141,7 +178,7 @@ function M.install(Viewer)
         local function pos(p) return p and (tostring(p.measure)..' / '..tostring(p.time+1)) or '—' end
         local dialog
         local function close() UIManager:close(dialog) end
-        local function select(which) close(); self:pausePractice(true); self.practice_select=which; UIManager:show(InfoMessage:new{text='Toque no '..(which=='a' and 'início' or 'fim')..' do trecho. Use as setas para mudar de página.'}) end
+        local function select(which) close(); self:practiceAction(which) end
         local function speed()
             close()
             UIManager:show(SpinWidget:new{title_text='Velocidade (%)',value=state.percent or 100,value_min=25,value_max=200,value_step=5,callback=function(w)

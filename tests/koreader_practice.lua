@@ -11,7 +11,7 @@ local viewer=UIManager._window_stack[#UIManager._window_stack].widget
 viewer:paintTo(Device.screen.bb,0,0)
 local ordering={}
 for i,zone in ipairs(viewer._ordered_touch_zones) do ordering[zone.def.id]=i end
-assert(ordering.euterpe_practice_tap<ordering.euterpe_menu_tap)
+assert(ordering.euterpe_practice_bar<ordering.km_prev and ordering.euterpe_practice_bar<ordering.km_next)
 assert(#viewer.practice_points>1)
 viewer.practice_select='a'
 local a=viewer.practice_points[1]

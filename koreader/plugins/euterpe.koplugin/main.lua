@@ -26,6 +26,7 @@ local Event = require("ui/event")
 local Screensaver = require("ui/screensaver")
 local songstate = require("songstate")
 local timing = require("timing")
+local chords = require("chords")
 local clock_time = require("ui/time")
 
 local Screen = Device.screen
@@ -86,6 +87,71 @@ local function text(bb, label, size, x, y, max_width, color)
     widget:paintTo(bb, math.floor(x), math.floor(y))
     widget:free()
 end
+local ChordDiagram=InputContainer:extend{name="euterpe_chord_diagram"}
+function ChordDiagram:init()
+    self.dimen=Screen:getSize()
+    self:registerTouchZones({{id="chord_close",ges="tap",screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=1},handler=function() UIManager:close(self);return true end}})
+end
+function ChordDiagram:paintTo(bb,x,y)
+    local w,h=self.dimen.w,self.dimen.h
+    local width=math.floor(w*.72)
+    local height=math.floor(h*.57)
+    local left=math.floor((w-width)/2)
+    local top=math.floor((h-height)/2)
+    local size=Screen:scaleBySize(14)
+    bb:paintRect(left,top,width,height,BB.COLOR_WHITE)
+    bb:paintRect(left,top,width,3,BB.COLOR_BLACK)
+    bb:paintRect(left,top+height-3,width,3,BB.COLOR_BLACK)
+    bb:paintRect(left,top,3,height,BB.COLOR_BLACK)
+    bb:paintRect(left+width-3,top,3,height,BB.COLOR_BLACK)
+    text(bb,self.label,size*1.5,left+size,top+size,width-size*2)
+    local shape=self.shape
+    local strings=math.max(1,math.min(12,shape.string_count or 6))
+    local positions=shape.positions or {}
+    local min,max
+    for _,entry in pairs(positions) do if entry.fret and entry.fret>0 then min=math.min(min or entry.fret,entry.fret);max=math.max(max or entry.fret,entry.fret) end end
+    local first=shape.first_fret or (min and min>4 and min or 1)
+    local rows=math.max(4,math.min(36,math.max(shape.frets or 0,max and max-first+1 or 0)))
+    local gap=math.min(width/(strings+2),(height-size*6)/(rows+2))
+    local gridleft=left+(width-gap*(strings-1))/2
+    local gridtop=top+size*4
+    for string=1,strings do
+        local gx=math.floor(gridleft+(strings-string)*gap)
+        bb:paintRect(gx,math.floor(gridtop),2,math.floor(gap*rows),BB.COLOR_BLACK)
+        local entry=positions[string]
+        local sign=not entry and '–' or (entry.muted and '×' or (entry.fret==0 and '○' or nil))
+        if sign then text(bb,sign,size,gx-size*.35,gridtop-size*1.2) end
+        if entry and entry.fret and entry.fret>=first and entry.fret<first+rows then
+            local gy=gridtop+(entry.fret-first+.5)*gap
+            local radius=math.max(5,math.floor(size*.55))
+            bb:paintCircle(gx,math.floor(gy),radius,BB.COLOR_BLACK)
+            if entry.fingering and entry.fingering~='' then text(bb,tostring(entry.fingering),math.floor(size*.7),gx+radius+2,gy-size*.4) end
+        end
+    end
+    for row=0,rows do bb:paintRect(math.floor(gridleft),math.floor(gridtop+row*gap),math.floor(gap*(strings-1)),2,BB.COLOR_BLACK) end
+    for _,barre in ipairs(shape.barres or {}) do
+        if barre.fret and barre.fret>=first and barre.fret<first+rows then
+            local x1=gridleft+(strings-math.max(barre.first,barre.last))*gap
+            local x2=gridleft+(strings-math.min(barre.first,barre.last))*gap
+            local yy=gridtop+(barre.fret-first+.5)*gap
+            bb:paintRect(math.floor(x1),math.floor(yy-size*.15),math.max(1,math.floor(x2-x1)),math.max(2,math.floor(size*.3)),BB.COLOR_BLACK)
+        end
+    end
+    if first>1 then text(bb,tostring(first),size,gridleft-size*1.5,gridtop+gap*.3) end
+    text(bb,"– sem nota   × abafada   ○ solta",math.floor(size*.8),left+size,top+height-size*3.5,width-size*2)
+    text(bb,"Toque para fechar",size,left+size,top+height-size*1.8,width-size*2)
+end
+function Viewer:showChord(chord,group)
+    local shape=chords.shape(group.notes,chord.voice,self.score.string_count)
+    local count=0
+    for _ in pairs(shape.positions) do count=count+1 end
+    if count<2 and chord.frame then shape=chords.frame_shape(chord.frame) end
+    if not next(shape.positions) then
+        UIManager:show(InfoMessage:new{text='A posição deste acorde não está disponível no arquivo.'})
+        return
+    end
+    UIManager:show(ChordDiagram:new{label=chord.label,shape=shape})
+end
 function Viewer:init()
     self.dimen=Geom:new{x=0,y=0,w=Screen:getWidth(),h=Screen:getHeight()}
     for _, key in ipairs({"font", "rhythm", "mode"}) do
@@ -134,6 +200,11 @@ function Viewer:init()
             if self.reading_options.continuous and (ges.direction=="north" or ges.direction=="south") then self:turn(ges.direction=="north" and 1 or -1); return true end
         end},
         {id="euterpe_bookmark_hold", ges="hold", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=1,ratio_h=.83}, handler=function(ges)
+            for _,region in ipairs(self.chord_regions or {}) do
+                if ges.pos.x>=region.x1 and ges.pos.x<region.x2 and ges.pos.y>=region.y1 and ges.pos.y<region.y2 then
+                    self:pauseAutoturn(); self:pausePractice(); self:showChord(region.chord,region.group); return true
+                end
+            end
             for _,region in ipairs(self.bookmark_regions or {}) do
                 if ges.pos.x>=region.x1 and ges.pos.x<region.x2 and ges.pos.y>=region.y1 and ges.pos.y<region.y2 then
                     self:pauseAutoturn(); self:addBookmark(region.measure,region.time); return true
@@ -203,6 +274,11 @@ function Viewer:showSettings()
         {text="Espaço entre linhas",callback=function() adjust("spacing","Espaço entre linhas (%)",50,200,10) end},
         {text="Margem superior",callback=function() adjust("top","Margem superior",0,200,10) end},
         {text="Margem inferior",callback=function() adjust("bottom","Margem inferior",0,200,10) end},
+        {text="Cifras",checked_func=function() return self.reading_options.chords~=false end,callback=function()
+            local measure,time=self:anchor();self.reading_options.chords=self.reading_options.chords==false
+            G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options)
+            self:repaginate(measure,time);UIManager:setDirty(self,"ui")
+        end},
         {text="Letra vocal",checked_func=function() return self.reading_options.lyrics~=false end,callback=function()
             local measure,time=self:anchor(); self.reading_options.lyrics=self.reading_options.lyrics==false
             G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options)
@@ -578,6 +654,7 @@ function Viewer:paintTo(bb,x,y)
     if current_bpm then text(bb,"♩ = "..math.floor(current_bpm+.5),header,x+w*.72,y+f*3.2,w*.25) end
     self.bookmark_regions={}
     self.practice_points={}
+    self.chord_regions={}
     self.cursor_regions={}
     self.cursor_display=nil
     local top=y+f*4.8+(metrics.top_adjust or 0)+metrics.top_space+(self.reading_options.top or 0)
@@ -682,6 +759,27 @@ function Viewer:paintTo(bb,x,y)
                 ring_spans=not metrics.has_tab and self.score.ring_spans or nil,
                 music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,
                 text=function(label,size,tx,ty) text(bb,label,size,tx,ty) end})
+        end
+        for _,point in ipairs(groups) do
+            for row,chord in ipairs(point.group.chords or {}) do
+                local cy=ly-(metrics.has_score and f*7.8 or f*4.8)-(row-1)*f*.85
+                if self.reading_options.chords~=false and not chord.hidden_label then
+                    local label=TextWidget:new{text=chord.label,face=face(f*.7),padding=0,fgcolor=BB.COLOR_BLACK}
+                    local size=label:getSize()
+                    local cx=math.floor(point.x-size.w/2)
+                    label:paintTo(bb,cx,math.floor(cy));label:free()
+                    self.chord_regions[#self.chord_regions+1]={x1=cx-f*.3,x2=cx+size.w+f*.3,y1=cy-f*.3,y2=cy+size.h+f*.3,chord=chord,group=point.group,is_label=true}
+                end
+                local count=0
+                for _,note in ipairs(point.group.notes) do
+                    if not chord.voice or (note.rhythm and note.rhythm.voice or '1')==chord.voice then count=count+1 end
+                end
+                if count>=2 then
+                    local lo=metrics.has_score and ly-f*7 or ly-f*.6
+                    local hi=metrics.has_tab and ly+((self.score.string_count or 6)-1)*metrics.gap+f or ly-f*2
+                    self.chord_regions[#self.chord_regions+1]={x1=point.x-f*.65,x2=point.x+f*.65,y1=lo,y2=hi,chord=chord,group=point.group}
+                end
+            end
         end
         local practice_state=self:practiceState()
         for _,point in ipairs(groups) do

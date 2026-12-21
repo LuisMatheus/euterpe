@@ -1,14 +1,14 @@
 # Euterpe
 
-Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.4.1 foi desenvolvida para KOReader v2025.04 e testada em emulador.
+Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.5.0 foi desenvolvida para KOReader v2025.04 e testada em emulador.
 
 ## Instalação
 
 1. Feche o KOReader e conecte o Kindle por USB.
-2. Extraia `Euterpe-v1.4.1.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
+2. Extraia `Euterpe-v1.5.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
 3. Ejete o Kindle com segurança, desconecte o cabo e escolha **Euterpe** no KUAL.
 
-Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Euterpe** do gerenciador de arquivos do KOReader. Na pasta `Euterpe`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de banda**, **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.
+Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Euterpe** do gerenciador de arquivos do KOReader. Na pasta `Euterpe`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de acordes**, **Estudo de banda**, **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.
 
 ## Biblioteca por pastas
 
@@ -36,6 +36,12 @@ Na aba de virada automática, escolha zero, um ou dois compassos de preparo e in
 Toque em **Treino**, escolha a seleção por nota ou compasso e marque os pontos A e B tocando no trecho. Use as setas do rodapé para mudar de página durante a seleção. Escolha **Velocidade** para definir de 25% a 200% ou **Ajustar BPM inicial** para definir o andamento do início. A velocidade acompanha proporcionalmente as mudanças de andamento da música. Toque em **Iniciar** para repetir o trecho, com a contagem de preparo antes de cada volta. O contador indica a volta atual.
 
 Use os botões na barra de treino para iniciar, pausar, retomar ou parar o acompanhamento. Para acomodar a barra no modo horizontal ou em partitura com TAB, o tamanho da música pode ser reduzido temporariamente e volta ao valor anterior ao fechar a barra. A e B aparecem acima da tablatura e a barra informa o trecho selecionado. A seleção e a velocidade são guardadas por música e instrumento. O treino segue a ordem escrita entre A e B, e uma nova sessão começa pausada. A navegação manual, os menus, a troca de instrumento e a suspensão interrompem ou pausam o acompanhamento.
+
+## Cifras e diagramas
+
+As cifras do MusicXML aparecem acima do ponto correspondente. Quando não houver cifra, o Euterpe procura reconhecer acordes maiores, menores, quintas e sétimas pelas notas simultâneas da mesma voz. A identificação considera a afinação e o capotraste. Quando as notas admitirem mais de um nome, o Euterpe mostra as alternativas, como acontece com algumas inversões de acordes suspensos. Cifras suspensas declaradas no arquivo são exibidas normalmente.
+
+Mantenha pressionada uma cifra ou um acorde na tablatura para abrir o diagrama da posição tocada. O diagrama usa as cordas, casas e digitações fornecidas, sem presumir abafamentos. Se não houver notas suficientes para descrever a posição e o arquivo contiver um diagrama MusicXML, o diagrama declarado será usado. A pressão longa fora de um acorde continua disponível para criar marcadores. A opção **Cifras** nos ajustes de leitura controla sua exibição.
 
 ## Atualização de Kindle Music
 
@@ -78,6 +84,7 @@ luajit tests/meter_tempo.lua
 luajit tests/parts.lua
 luajit tests/bass.lua
 luajit tests/timing.lua
+luajit tests/chords.lua
 luajit tests/practice.lua
 luajit tests/measure_rest.lua
 luajit tests/continuous.lua

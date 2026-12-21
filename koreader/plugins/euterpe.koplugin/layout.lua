@@ -1,6 +1,7 @@
 -- Arrange whole bars when possible. Split only between simultaneous-note groups.
 local notation=require("notation")
 local rhythm=require("rhythm")
+local chords=require("chords")
 local scorexml=require("scorexml")
 local staff_position=scorexml.position
 local M = {}
@@ -33,7 +34,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
     local has_tab=mode~="score"
     local staff_space=has_score and font*7.3 or 0
     -- Reserve space above the notation for playback and A/B markers.
-    local top_space=font*3.7+staff_space
+    local top_space=font*(options.chords==false and 3.7 or 4.8)+staff_space
     local rhythm_space=show_rhythm~=false and math.max(1,#voices)*font*1.7 or 0
     local ring_space=has_tab and #(score.ring_spans or {})>0 and font*.65 or 0
     local string_count=score.string_count or 6
@@ -83,6 +84,14 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
                 end
             end
         end
+        local previous_chord={}
+        for _,fragment in ipairs(line) do for _,group in ipairs(fragment.groups) do
+            for _,chord in ipairs(group.chords or {}) do
+                local voice=chord.voice or '1'
+                chord.hidden_label=chord.unknown or (not chord.declared and previous_chord[voice]==chord.label)
+                previous_chord[voice]=chord.label
+            end
+        end end
         line.annotations={}
         local annotation_height=0
         local seen={}
@@ -119,16 +128,18 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
                     end
                 end
             end
-            for _,h in ipairs(metadata.harmony or {}) do
-                if h.root then
-                    local accidental=({[-1]="♭",[1]="♯"})[h.alter] or ""
-                    local bass=h.bass and ("/"..h.bass..(({[-1]="♭",[1]="♯"})[h.bass_alter] or "")) or ""
-                    add_annotation(fragment,h.time,h.root..accidental..(h.kind or "")..bass)
-                end
-            end
             end
             offset=offset+fragment.width*scale
         end
+        local chord_rows=0
+        if options.chords~=false then
+            for _,fragment in ipairs(line) do for _,group in ipairs(fragment.groups) do
+                local count=0
+                for _,chord in ipairs(group.chords or {}) do if not chord.hidden_label then count=count+1 end end
+                chord_rows=math.max(chord_rows,count)
+            end end
+        end
+        annotation_height=annotation_height+math.max(0,chord_rows-1)*font*.85
         local verse_set={}
         if has_tab or has_score then
             for _,fragment in ipairs(line) do for _,group in ipairs(fragment.groups) do
@@ -202,6 +213,28 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
                 if not exists then group.vocal_lyrics[#group.vocal_lyrics+1]=entry.lyric end
             end
         end
+        do
+            local sources={}
+            if m.tab_metadata then sources[#sources+1]=m.tab_metadata end
+            if m.score_metadata and m.score_metadata~=m.tab_metadata then sources[#sources+1]=m.score_metadata end
+            local seen={}
+            for _,metadata in ipairs(sources) do for _,h in ipairs(metadata.harmony or {}) do
+                local label=chords.label(h)
+                local key=tostring(h.time)..':'..tostring(label)
+                if label and not seen[key] then
+                    seen[key]=true
+                    local group=bytime[h.time]
+                    if not group then group={time=h.time,notes={},rests={}};bytime[h.time]=group;groups[#groups+1]=group end
+                    group.chords=group.chords or {}
+                    group.chords[#group.chords+1]={label=label,frame=h.frame,declared=true}
+                end
+            end end
+            if score.is_tab then
+                for _,group in ipairs(groups) do
+                    if not group.chords then group.chords=chords.name(group.notes,m.tab_tuning,score.string_count) end
+                end
+            end
+        end
         table.sort(groups, function(a,b) return a.time<b.time end)
         for _,group in ipairs(groups) do
             local count=#notation.collect_bends(group.notes)
@@ -212,6 +245,7 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
                 if note.parenthesized or note.tie_continuation then extra=font*.45; break end
             end
             group.advance=font*((has_score and 1.65 or 2.25)+math.max(0,count-1)*.95+chord_label)+extra+group.grace_width
+            if options.chords~=false then for _,chord in ipairs(group.chords or {}) do if not chord.unknown then group.advance=math.max(group.advance,font*(#chord.label*.4+1)) end end end
             if has_tab or has_score then
                 for _,lyric in ipairs(group.vocal_lyrics or {}) do group.advance=math.max(group.advance,font*(.36*#lyric.text+1.1)+group.grace_width) end
                 for _,note in ipairs(group.notes) do for _,lyric in ipairs(note.lyrics or {}) do

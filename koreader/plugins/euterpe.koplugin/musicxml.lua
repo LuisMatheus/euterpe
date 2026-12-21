@@ -172,7 +172,7 @@ function M.parse(xml, selected_part, document)
                         if stringno and (fret or muted) and stringno>=1 and stringno<=6 and (not fret or fret>=0) and stringno%1==0 and (not fret or fret%1==0) then
                             if not fallbackseen[staff] then fallbackseen[staff]=true; fallbacks[#fallbacks+1]=staff end
                             local techniques=technique_data(item)
-                            events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff,
+                            events[#events+1]={time=start, duration=dur, string=stringno, fret=fret, staff=staff, fingering=technical and value(technical,"fingering"),
                                 rhythm=rhythm, lyrics=scorexml.read_lyrics(item), techniques=techniques,grace_index=grace_index,slides=techniques.slides,
                                 muted=muted,pitch=pitch_data(item),notehead=value(item,"notehead"),
                                 parenthesized=notehead and notehead.attr.parentheses=="yes"}

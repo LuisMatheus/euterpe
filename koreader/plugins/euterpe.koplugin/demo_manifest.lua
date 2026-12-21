@@ -1,4 +1,5 @@
 return {
+  {name='Estudo de acordes.musicxml', hash='2ff3784a32b1dc509979128f01c695d01ba1e1e43d701610fb86107b92b4c4a0', folder='Estudos'},
   {name='Estudo de banda.musicxml', hash='6e6a98f4faa5e1d07ddfe7a6a3591291f6d6e5d5e70d2a0e82ed57e2e4de18a7', folder='Estudos'},
   {name='Estudo de compassos, andamento e letra.musicxml', hash='8cca6304c99b0429fccbfd416af5b3781e5732e8fd42ffbca75a3396fa340598', folder='Estudos'},
   {name='Estudo de letra e tablatura.musicxml', hash='ee767c0cfcc5eaa78e127dd35ad50154528521f20f92480f67ab1c38b6d6ca5a', folder='Estudos'},

@@ -259,10 +259,19 @@ function M.read(doc)
                     local chord_suffixes={power="5",major="",minor="m",dominant="7",
                         ["major-seventh"]="maj7",["minor-seventh"]="m7",diminished="dim",augmented="aug",
                         ["suspended-second"]="sus2",["suspended-fourth"]="sus4"}
+                    local diagram=one(item,"frame")
+                    local frame
+                    if diagram then
+                        frame={strings=num(diagram,"frame-strings",6),frets=num(diagram,"frame-frets",4),first_fret=num(diagram,"first-fret",1),notes={}}
+                        for _,n in ipairs(all(diagram,"frame-note")) do
+                            local barre=one(n,"barre")
+                            frame.notes[#frame.notes+1]={string=num(n,"string"),fret=num(n,"fret"),fingering=val(n,"fingering"),barre=barre and barre.attr.type}
+                        end
+                    end
                     m.harmony[#m.harmony+1]={time=cursor+num(item,"offset",0)/divisions,staff=num(item,"staff",1),
                         root=val(root,"root-step"),alter=num(root,"root-alter",0),
                         kind=kind and (kind.attr.text or chord_suffixes[chord_kind] or chord_kind) or "",
-                        bass=val(bass,"bass-step"),bass_alter=num(bass,"bass-alter",0)}
+                        bass=val(bass,"bass-step"),bass_alter=num(bass,"bass-alter",0),frame=frame}
                 end
             end
             if #m.events==0 and #m.rests==1 and m.rests[1].whole_measure and m.rests[1].time>0 then

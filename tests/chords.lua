@@ -1,0 +1,33 @@
+local chords=require('chords')
+local function note(string,fret,voice) return {string=string,fret=fret,rhythm={voice=voice or '1'}} end
+local e=chords.name({note(6,0),note(5,2)},nil,6)
+assert(#e==1 and e[1].label=='E5')
+local f=chords.name({note(6,1),note(5,3)},nil,6)
+assert(#f==1 and f[1].label=='F5')
+local em=chords.name({note(6,0),note(5,2),note(4,2),note(3,0),note(2,0),note(1,0)},nil,6)
+assert(#em==1 and em[1].label=='Em')
+assert(#chords.name({note(6,0),note(5,2,'2')},nil,6)==0)
+local trans=chords.name({note(6,0),note(5,2)},{[6]=38,[5]=43,capo=2},6)
+assert(#trans==1 and trans[1].label=='E5')
+assert(chords.label({root='B',alter=-1,kind='m',bass='D',bass_alter=0})=='B♭m/D')
+print('Cifras, vozes e afinação passaram')
+local parser=require('musicxml')
+local xml=[[<score-partwise><part-list><score-part id="P"><part-name>Guitarra</part-name></score-part></part-list><part id="P"><measure number="1"><attributes><divisions>1</divisions><clef><sign>TAB</sign></clef></attributes><harmony><root><root-step>F</root-step></root><kind>power</kind><frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets><first-fret>5</first-fret><frame-note><string>6</string><fret>5</fret><fingering>1</fingering><barre type="start"/></frame-note><frame-note><string>5</string><fret>7</fret><fingering>3</fingering></frame-note></frame></harmony><note><duration>1</duration><notations><technical><string>6</string><fret>5</fret><fingering>1</fingering></technical></notations></note></measure></part></score-partwise>]]
+local score=assert(parser.parse(xml));local harmony=score.measures[1].score_metadata.harmony[1]
+assert(harmony.frame.first_fret==5 and harmony.frame.notes[1].barre=='start' and harmony.frame.notes[2].fingering=='3')
+assert(score.measures[1].events[1].fingering=='1')
+print('Diagramas e digitações MusicXML preservados')
+local function tuning(keys)
+ local t={};for string,midi in pairs(keys) do t[string]=midi end;return t
+end
+local major=chords.name({note(3,0),note(2,0),note(1,0)},tuning({[3]=60,[2]=64,[1]=67}),3)
+assert(#major==1 and major[1].label=='C')
+local minor=chords.name({note(3,0),note(2,0),note(1,0)},tuning({[3]=60,[2]=63,[1]=67}),3)
+assert(#minor==1 and minor[1].label=='Cm')
+local seventh=chords.name({note(4,0),note(3,0),note(2,0),note(1,0)},tuning({[4]=60,[3]=64,[2]=67,[1]=70}),4)
+assert(#seventh==1 and seventh[1].label=='C7')
+local suspended=chords.name({note(3,0),note(2,0),note(1,0)},tuning({[3]=60,[2]=62,[1]=67}),3)
+assert(#suspended==1 and suspended[1].ambiguous and suspended[1].label=='Csus2 ou Gsus4','sus2 e sus4 equivalentes devem mostrar as alternativas')
+local frame=chords.frame_shape({strings=6,frets=4,first_fret=5,notes={{string=6,fret=5,barre='start'},{string=1,fret=5,barre='stop'}}})
+assert(frame.first_fret==5 and frame.barres[1].first==6 and frame.barres[1].last==1)
+print('Tríades, sétimas, ambiguidade e pestana passaram')

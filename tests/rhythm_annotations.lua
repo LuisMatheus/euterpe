@@ -18,6 +18,7 @@ assert(not score.measures[2].events[1].rhythm.inferred_beams)
 local labels={}
 for _,page in ipairs(pages) do for _,line in ipairs(page) do
  for _,a in ipairs(line.annotations) do labels[#labels+1]=a.text end
+ for _,fragment in ipairs(line) do for _,group in ipairs(fragment.groups) do for _,chord in ipairs(group.chords or {}) do labels[#labels+1]=chord.label end end end
 end end
 local combined=table.concat(labels,'|')
 assert(combined:find('Ritmo e articulação',1,true))

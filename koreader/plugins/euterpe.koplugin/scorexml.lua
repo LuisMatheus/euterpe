@@ -201,7 +201,10 @@ function M.read(doc)
                         octave_shift=octave_shift[staff] or 0}
                     entry.grace_index=M.grace_slot(grace_slots,staff,entry.rhythm,start,one(item,"chord"))
                     if p then mark(staff); m.events[#m.events+1]=entry
-                    elseif one(item,"rest") then m.rests[#m.rests+1]=entry end
+                    elseif one(item,"rest") then
+                        entry.whole_measure=one(item,"rest").attr.measure=="yes"
+                        m.rests[#m.rests+1]=entry
+                    end
                 elseif item.name=="direction" then
                     local d={time=cursor+num(item,"offset",0)/divisions,staff=num(item,"staff",1),dashes={},words_list={}}
                     local sound=one(item,"sound")
@@ -261,6 +264,10 @@ function M.read(doc)
                         kind=kind and (kind.attr.text or chord_suffixes[chord_kind] or chord_kind) or "",
                         bass=val(bass,"bass-step"),bass_alter=num(bass,"bass-alter",0)}
                 end
+            end
+            if #m.events==0 and #m.rests==1 and m.rests[1].whole_measure and m.rests[1].time>0 then
+                m.rests[1].time=0
+                m.duration=m.rests[1].duration
             end
             m.clefs,m.keys,m.tunings,m.transpose=copy(clefs),copy(keys),copy(tunings),copy(transpose)
             m.time_signature=current_time

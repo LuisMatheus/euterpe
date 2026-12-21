@@ -6,3 +6,11 @@ assert(assert(parser.parse(xml,'P1')).measures[1].events[1].fret==3)
 assert(assert(parser.parse(xml,'P2')).measures[1].events[1].fret==5)
 assert(not parser.parse(xml,'missing'))
 print('Catálogo e seleção de partes passaram')
+local sax=require('slaxml')
+local original=sax.parser
+local count=0
+sax.parser=function(self,...) count=count+1; return original(self,...) end
+local catalog=assert(parser.parts(xml))
+sax.parser=original
+assert(count==1 and #catalog==2 and catalog[1].score and catalog[2].score)
+print('Todas as partes obtidas com uma única leitura XML')

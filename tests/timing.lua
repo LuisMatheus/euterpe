@@ -28,3 +28,12 @@ local steps=assert(timing.steps(measures,pages,nil,false))
 assert(#steps==3 and steps[1].page==1 and steps[3].page==2)
 equal(steps[1].seconds,2);equal(steps[2].seconds,1);equal(steps[3].seconds,1)
 print('Virada nos trechos de página passou')
+local indic_measures={
+ {duration=4,events={{time=0},{time=1},{time=3}},rests={},score_metadata={directions={{time=0,tempo=120},{time=2,tempo=60}},barlines={bar('forward','left')}}},
+ {duration=2,events={{time=0},{time=1}},rests={},score_metadata={directions={},barlines={bar('backward','right')}}},
+}
+local indic_pages={{{{measure=1,start_time=0,end_time=4,duration=4}}},{{{measure=2,start_time=0,end_time=2,duration=2}}}}
+local indic=assert(timing.indicator_steps(indic_measures,indic_pages,nil,false))
+assert(#indic==12 and indic[1].bpm==120 and indic[3].bpm==60 and indic[7].measure==1)
+equal(indic[1].seconds,.5);equal(indic[3].seconds,1)
+print('Indicador por nota, alteração de andamento e repetição passaram')

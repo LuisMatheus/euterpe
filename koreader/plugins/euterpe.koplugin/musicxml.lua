@@ -99,9 +99,9 @@ local function rhythm_data(note)
         actual=number(tm,"actual-notes"), normal=number(tm,"normal-notes"),
         voice=value(note,"voice") or "1", grace=grace~=nil,grace_slash=grace and grace.attr.slash=="yes"}
 end
-function M.parse(xml, selected_part)
+function M.parse(xml, selected_part, document)
     local ok, result = pcall(function()
-        local doc = parse(xml)
+        local doc = document or parse(xml)
         if doc.name ~= "score-partwise" then error("O arquivo precisa ser MusicXML score-partwise.") end
         local title = value(child(doc,"work"),"work-title") or value(doc,"movement-title") or "Sem título"
         local choices = {}
@@ -177,11 +177,15 @@ function M.parse(xml, selected_part)
                                 muted=muted,pitch=pitch_data(item),notehead=value(item,"notehead"),
                                 parenthesized=notehead and notehead.attr.parentheses=="yes"}
                         elseif child(item,"rest") then
-                            rests[#rests+1]={time=start,duration=dur,staff=staff,rhythm=rhythm_data(item)}
+                            rests[#rests+1]={time=start,duration=dur,staff=staff,rhythm=rhythm_data(item),whole_measure=child(item,"rest").attr.measure=="yes"}
                         elseif not child(item,"unpitched") then
                             missing[staff]=true
                         end
                     end
+                end
+                if #events==0 and #rests==1 and rests[1].whole_measure and rests[1].time>0 then
+                    rests[1].time=0
+                    furthest=rests[1].duration
                 end
                 measures[#measures+1]={number=measure.attr.number or tostring(mi),events=events,rests=rests,directions=directions,missing=missing,duration=furthest,time_signature=measure_time,time_change=time_change}
             end
@@ -296,6 +300,36 @@ function M.parse(xml, selected_part)
             end
             return score
         end
+        if selected_part==false then
+            local result={}
+            for _,part in ipairs(standard) do
+                local chosen
+                for _,score in ipairs(choices) do
+                    if score.part_id==part.id and (not chosen or score.has_tab and not chosen.has_tab) then chosen=score end
+                end
+                if chosen then
+                    scorexml.match_tab(chosen,standard)
+                elseif #part.order>0 then
+                    local staff=part.order[1]
+                    local selected={}
+                    for _,m in ipairs(part.measures) do
+                        local events,rests={},{}
+                        for _,e in ipairs(m.events) do if e.staff==staff then
+                            e.written_pitch={}
+                            for k,v in pairs(e.pitch) do e.written_pitch[k]=v end
+                            e.written_pitch.octave=e.written_pitch.octave-(e.octave_shift or 0)
+                            events[#events+1]=e
+                        end end
+                        for _,e in ipairs(m.rests) do if e.staff==staff then rests[#rests+1]=e end end
+                        selected[#selected+1]={number=m.number,events=events,rests=rests,directions=m.directions,
+                            duration=m.duration,time_signature=m.time_signature,time_change=m.time_change,score_metadata=m}
+                    end
+                    chosen={title=title,measures=selected,staff=staff,is_tab=false,part_id=part.id,part_name=part_names[part.id]}
+                end
+                if chosen and part.id then result[#result+1]={id=part.id,name=part_names[part.id] or part.id,score=attach_vocal(chosen)} end
+            end
+            return result
+        end
         for _, score in ipairs(choices) do
             if score.has_tab then scorexml.match_tab(score,standard); return attach_vocal(score) end
         end
@@ -330,23 +364,7 @@ function M.parse(xml, selected_part)
     return nil, tostring(result):gsub("^.-:%d+: ", "")
 end
 function M.parts(xml)
-    local ok, result = pcall(function()
-        local doc = parse(xml)
-        if doc.name ~= "score-partwise" then error("O arquivo precisa ser MusicXML score-partwise.") end
-        local names, result = {}, {}
-        for _, part in ipairs(children(child(doc,"part-list"),"score-part")) do
-            names[part.attr.id] = value(part,"part-name") or part.attr.id
-        end
-        for _, part in ipairs(children(doc,"part")) do
-            if part.attr.id then
-                local score = M.parse(xml, part.attr.id)
-                if score then result[#result+1] = {id=part.attr.id, name=names[part.attr.id] or part.attr.id} end
-            end
-        end
-        return result
-    end)
-    if ok then return result end
-    return nil, tostring(result):gsub("^.-:%d+: ", "")
+    return M.parse(xml,false)
 end
 M._parse = parse
 return M

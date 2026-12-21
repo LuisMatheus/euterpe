@@ -58,6 +58,7 @@ local function exit_app()
     end)
 end
 local Viewer = InputContainer:extend{ name = "euterpe_viewer" }
+require('practiceui').install(Viewer)
 local font_path=debug.getinfo(1,"S").source:gsub("^@",""):gsub("main.lua$","Bravura.otf")
 local font_list=require("fontlist"):getFontList()
 local found_music_font=false
@@ -94,7 +95,7 @@ function Viewer:init()
         end
     end
     self.font=G_reader_settings:readSetting("euterpe_font") or Screen:scaleBySize(18)
-    self.minfont=Screen:scaleBySize(13)
+    self.minfont=Screen:scaleBySize(9)
     self.maxfont=Screen:scaleBySize(30)
     self.font=math.max(self.minfont, math.min(self.maxfont,self.font))
     self.show_rhythm=G_reader_settings:nilOrTrue("euterpe_rhythm")
@@ -105,6 +106,8 @@ function Viewer:init()
     self.reading_options=G_reader_settings:readSetting("euterpe_reading_options") or {spacing=100,top=0,bottom=0}
     self:repaginate()
     self:registerTouchZones({
+        {id="euterpe_practice_tap", ges="tap", overrides={"euterpe_menu_tap"}, screen_zone={ratio_x=.7,ratio_y=0,ratio_w=.3,ratio_h=.09},
+            handler=function() if self.practice_active then self:pausePractice(); UIManager:setDirty(self,'ui'); return true end; return self:showPractice() end},
         {id="euterpe_menu_tap", ges="tap", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
             handler=function() return self:showMenu() end},
         {id="euterpe_menu_swipe", ges="swipe", screen_zone={ratio_x=0,ratio_y=0,ratio_w=1,ratio_h=.09},
@@ -128,13 +131,14 @@ function Viewer:init()
             end
         end},
         {id="km_prev", ges="tap", screen_zone={ratio_x=0,ratio_y=.09,ratio_w=.35,ratio_h=.83},
-            handler=function() self:turn(-1); return true end},
+            handler=function(ges) if not self:selectPractice(ges and ges.pos) then self:turn(-1) end; return true end},
         {id="km_next", ges="tap", screen_zone={ratio_x=.35,ratio_y=.09,ratio_w=.65,ratio_h=.83},
-            handler=function() self:turn(1); return true end},
+            handler=function(ges) if not self:selectPractice(ges and ges.pos) then self:turn(1) end; return true end},
     })
 end
 function Viewer:showMenu()
     self:pauseAutoturn()
+    self:pausePractice()
     if self.menu_container then return true end
     local container=CenterContainer:new{covers_header=true,ignore="height",dimen=Screen:getSize()}
     local function close()
@@ -150,6 +154,7 @@ function Viewer:showMenu()
         {text="Exibição",callback=function() self:chooseMode() end},
         {text="Sair",callback=exit_app},
         {text="Instrumentos",callback=function() self:chooseInstrument() end},
+        {text="Treino",callback=function() close(); self:showPractice() end},
     }
     local menu=TouchMenu:new{width=Screen:getWidth(),tab_item_table={entries},show_parent=container,close_callback=close}
     container[1]=menu
@@ -159,6 +164,7 @@ function Viewer:showMenu()
 end
 function Viewer:showSettings()
     self:pauseAutoturn()
+    self:pausePractice()
     if self.settings_container then return true end
     local container=BottomContainer:new{covers_footer=true,dimen=Screen:getSize()}
     local function close()
@@ -228,9 +234,15 @@ function Viewer:showSettings()
     local automatic={icon="appbar.navigation",
         {text_func=function() return self.autoturn_resume and "Retomar virada automática" or "Iniciar virada automática" end,callback=function() close(); self:startAutoturn() end},
         {text="Pausar virada",callback=function() self:pauseAutoturn(); close() end},
-        {text="BPM manual",callback=function()
+        {text_func=function()
+            local measure,position=self:anchor()
+            local bpm=measure and timing.at(self.score.measures,measure,position or 0,self.reading_options.bpm)
+            return bpm and ("Andamento atual  ♩ = "..math.floor(bpm+.5).." BPM") or "Informar BPM manual"
+        end,callback=function()
             local SpinWidget=require("ui/widget/spinwidget")
-            UIManager:show(SpinWidget:new{title_text="BPM manual",value=self.reading_options.bpm or 120,value_min=20,value_max=400,value_step=1,
+            local measure,position=self:anchor()
+            local effective=measure and timing.at(self.score.measures,measure,position or 0,self.reading_options.bpm)
+            UIManager:show(SpinWidget:new{title_text="BPM manual para músicas sem andamento",value=effective or 120,value_min=20,value_max=400,value_step=1,
                 callback=function(widget) self:pauseAutoturn(true); self.reading_options.bpm=widget.value; G_reader_settings:saveSetting("euterpe_reading_options",self.reading_options) end})
         end},
         {text="Compasso de preparo",callback=function()
@@ -245,15 +257,18 @@ function Viewer:showSettings()
 end
 function Viewer:repaginate(measure, time)
     self:pauseAutoturn(true)
+    self:pausePractice(true)
     local function measure_annotation(label,width,size)
         local box=TextBoxWidget:new{text=label,face=face(size),width=math.floor(width)}
         local height=box:getSize().h
         box:free()
         return height
     end
-    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h, self.font, self.show_rhythm, self.mode, measure_annotation,self.reading_options)
+    local top_adjust=math.max(0,self.dimen.h*.09+self.font*2-self.font*4.8)
+    self.pages,self.metrics=layout.paginate(self.score, self.dimen.w, self.dimen.h-top_adjust, self.font, self.show_rhythm, self.mode, measure_annotation,self.reading_options)
+    self.metrics.top_adjust=top_adjust
     if self.reading_options.continuous then
-        local usable=self.dimen.h-self.font*(self.metrics.has_score and 8.7 or 10)-(self.reading_options.top or 0)-(self.reading_options.bottom or 0)
+        local usable=self.dimen.h-top_adjust-self.font*(self.metrics.has_score and 8.7 or 10)-(self.reading_options.top or 0)-(self.reading_options.bottom or 0)
         self.pages=layout.continuous(self.pages,usable)
     end
     self.page=math.max(1,math.min(self.page,#self.pages))
@@ -279,7 +294,7 @@ end
 function Viewer:resize(direction)
     self:pauseAutoturn(true)
     local measure,time=self:anchor()
-    self.font=math.max(self.minfont,math.min(self.maxfont,self.font+direction*Screen:scaleBySize(2)))
+    self.font=math.max(self.minfont,math.min(self.maxfont,self.font+direction*Screen:scaleBySize(self.font<Screen:scaleBySize(13) and 1 or 2)))
     G_reader_settings:saveSetting("euterpe_font",self.font)
     self:repaginate(measure,time)
     UIManager:setDirty(self,"ui")
@@ -317,7 +332,11 @@ function Viewer:chooseMode()
 end
 function Viewer:chooseInstrument()
     self:pauseAutoturn(true)
-    local parts, problem = parser.parts(self.xml)
+    local parts, problem = self.parts, nil
+    if not parts then
+        parts, problem=parser.parts(self.xml)
+        self.parts=parts
+    end
     if not parts or #parts == 0 then
         UIManager:show(InfoMessage:new{text=problem or "Nenhum instrumento compatível."})
         return
@@ -325,11 +344,16 @@ function Viewer:chooseInstrument()
     local items, dialog = {}, nil
     for _, part in ipairs(parts) do
         items[#items+1]={text=part.name..(part.id==self.score.part_id and " ✓" or ""),callback=function()
-            local score, err=parser.parse(self.xml,part.id)
+            local score, err=part.prepared, nil
+            if not score then
+                score=part.score
+                if score then score=notation.prepare(score); part.prepared=score; part.score=nil end
+            end
             if not score then UIManager:show(InfoMessage:new{text=err}); return end
             local measure,time=self:anchor()
             UIManager:close(dialog)
-            self.score=notation.prepare(score)
+            self.score=score
+            self.practice_state=nil
             local state=songstate.get(self.path); state.instrument=part.id; songstate.put(self.path,state)
             if not self.score.is_tab then self.mode="score"
             else self.mode=G_reader_settings:readSetting("euterpe_mode") or "tab_rhythm" end
@@ -393,22 +417,24 @@ function Viewer:legend()
 end
 function Viewer:pauseAutoturn(discard)
     if self.autoturn_active and self.autoturn_deadline then
-        self.autoturn_remaining=math.max(0,clock_time.to_number(self.autoturn_deadline-UIManager:getElapsedTimeSinceBoot()))
+        self.autoturn_remaining=math.max(0,clock_time.to_number(self.autoturn_deadline-clock_time.now()))
     end
     if self.autoturn_task then UIManager:unschedule(self.autoturn_task); self.autoturn_task=nil end
     self.autoturn_active=false
-    if discard then self.autoturn_resume=nil; self.autoturn_remaining=nil; self.autoturn_deadline=nil end
+    if discard then self.autoturn_resume=nil; self.autoturn_remaining=nil; self.autoturn_deadline=nil; self.autoturn_cursor=nil; self.autoturn_count=nil; self.autoturn_reset_deadline=nil end
 end
-function Viewer:onSuspend() self:pauseAutoturn() end
-function Viewer:onCloseWidget() self:pauseAutoturn(true) end
+function Viewer:onSuspend() self:pauseAutoturn(); self:pausePractice() end
+function Viewer:onCloseWidget() self:pauseAutoturn(true); self:pausePractice(true) end
 function Viewer:startAutoturn(accepted_jumps)
+    self:pausePractice(true)
     self:pauseAutoturn()
     if self.autoturn_resume then
         local delay=self.autoturn_remaining or 0
         self.autoturn_active=true
         self.autoturn_task=self.autoturn_resume
-        self.autoturn_deadline=UIManager:getElapsedTimeSinceBoot()+clock_time.s(delay)
-        UIManager:scheduleIn(delay,self.autoturn_task)
+        self.autoturn_deadline=clock_time.now()+clock_time.s(delay)
+        if self.autoturn_reset_deadline then self.autoturn_reset_deadline(self.autoturn_deadline) end
+        UIManager:schedule(self.autoturn_deadline,self.autoturn_task)
         UIManager:setDirty(self,"ui")
         return
     end
@@ -421,7 +447,7 @@ function Viewer:startAutoturn(accepted_jumps)
             end
         end
     end
-    local steps,problem=timing.steps(self.score.measures,self.pages,self.reading_options.bpm,self.reading_options.continuous)
+    local steps,problem=timing.indicator_steps(self.score.measures,self.pages,self.reading_options.bpm,self.reading_options.continuous)
     if not steps then UIManager:show(InfoMessage:new{text=problem}); return end
     local measure,time=self:anchor()
     local first
@@ -436,41 +462,86 @@ function Viewer:startAutoturn(accepted_jumps)
         if (direction.time or 0)<=step.time and timing.tempo(direction) then bpm=timing.tempo(direction) end
     end
     local meter=measure_data.time_signature
-    local beats=meter and tonumber(meter.beats) and tonumber(meter.beat_type) and tonumber(meter.beats)*4/tonumber(meter.beat_type) or 4
+    local beats=meter and tonumber(meter.beats) or 4
+    local beat_type=meter and tonumber(meter.beat_type) or 4
     local count=self.reading_options.count_in
     if count==nil then count=1 end
-    local delay=(bpm and bpm>0) and count*beats*60/bpm or 0
     local index=first
     self.autoturn_active=true
+    local deadline=clock_time.now()
+    self.autoturn_reset_deadline=function(value) deadline=value end
+    local function schedule(delay,task)
+        deadline=deadline+clock_time.s(delay)
+        self.autoturn_task=task
+        self.autoturn_resume=task
+        self.autoturn_deadline=deadline
+        UIManager:schedule(deadline,task)
+    end
     local function advance()
         if not self.autoturn_active then return end
         local current=steps[index]
         if not current then self:pauseAutoturn(true); UIManager:setDirty(self,"ui"); return end
-        if self.page~=current.page then self.page=current.page; UIManager:setDirty(self,"ui") end
+        local page_changed=self.page~=current.page
+        local tempo_changed=not self.autoturn_cursor or self.autoturn_cursor.bpm~=current.bpm
+        self.page=current.page
+        self.autoturn_cursor={measure=current.measure,time=current.time,bpm=current.bpm}
+        self:updatePlaybackCursor(page_changed or tempo_changed)
         index=index+1
-        self.autoturn_task=advance
-        self.autoturn_resume=advance
-        local next_delay=math.max(.01,current.seconds)
-        self.autoturn_deadline=UIManager:getElapsedTimeSinceBoot()+clock_time.s(next_delay)
-        UIManager:scheduleIn(next_delay,advance)
+        schedule(math.max(.001,current.seconds),advance)
     end
-    self.autoturn_task=advance
-    self.autoturn_resume=advance
-    self.autoturn_deadline=UIManager:getElapsedTimeSinceBoot()+clock_time.s(delay)
-    UIManager:scheduleIn(delay,advance)
+    local beat=0
+    local function tick()
+        if not self.autoturn_active then return end
+        if beat>=count*beats then self.autoturn_count=nil; UIManager:setDirty(self,'ui'); advance(); return end
+        beat=beat+1
+        self.autoturn_count={beat=((beat-1)%beats)+1,beats=beats,bpm=bpm}
+        UIManager:setDirty(self,'ui')
+        schedule((4/beat_type)*60/bpm,tick)
+    end
+    tick()
     UIManager:setDirty(self,"ui")
 end
 function Viewer:turn(direction)
     self:pauseAutoturn(true)
+    self:pausePractice(true)
     local page=math.max(1,math.min(#self.pages,self.page+direction))
     if page~=self.page then self.page=page; UIManager:setDirty(self,"ui") end
 end
 function Viewer:onClose()
     self:pauseAutoturn(true)
+    self:pausePractice(true)
     if active_viewer==self then active_viewer=nil end
     UIManager:close(self)
     UIManager:setDirty(nil,"ui")
     return true
+end
+function Viewer:cursorRegion()
+    local cursor=self.practice_cursor or self.autoturn_cursor
+    if not cursor then return nil end
+    local by_measure=self:practiceState().indicator=='measure'
+    local best
+    for _,region in ipairs(self.cursor_regions or {}) do
+        if region.measure==cursor.measure and region.kind==(by_measure and 'measure' or 'note') then
+            if by_measure and cursor.time>=region.first and cursor.time<region.last then return region.rect end
+            if not by_measure and region.time<=cursor.time and (not best or region.time>best.time) then best=region end
+        end
+    end
+    return best and best.rect
+end
+function Viewer:updatePlaybackCursor(page_changed)
+    if page_changed then UIManager:setDirty(self,'ui'); return end
+    local now=clock_time.now()
+    if self.cursor_last_update and clock_time.to_number(now-self.cursor_last_update)<.25 then return end
+    self.cursor_last_update=now
+    local old=self.cursor_display
+    local new=self:cursorRegion()
+    local function invert(rect)
+        if not rect then return end
+        Screen.bb:invertRect(rect.x,rect.y,rect.w,rect.h)
+        UIManager:setDirty(nil,'fast',rect)
+    end
+    invert(old); invert(new)
+    self.cursor_display=new
 end
 function Viewer:paintTo(bb,x,y)
     local w,h=self.dimen.w,self.dimen.h
@@ -478,12 +549,20 @@ function Viewer:paintTo(bb,x,y)
     bb:paintRect(x,y,w,h,BB.COLOR_WHITE)
     local header=Screen:scaleBySize(11)
     text(bb,"☰ Menu",header,x+10,y+10,w*.3)
+    text(bb,self.practice_active and "Ⅱ Treino" or "▶ Treino",header,x+w*.72,y+10,w*.27)
     text(bb,self.score.title,math.floor(f*.9),x+metrics.margin,y+f*2,w-2*metrics.margin)
     if self.score.part_name and self.score.part_name~="" then
         text(bb,self.score.part_name,math.floor(f*.55),x+metrics.margin,y+f*3.2,w-2*metrics.margin)
     end
+    local musical_cursor=self.practice_cursor or self.autoturn_cursor
+    local measure,position=self:anchor()
+    local current_bpm=musical_cursor and musical_cursor.bpm or (measure and timing.at(self.score.measures,measure,position or 0,self.reading_options.bpm))
+    if current_bpm then text(bb,"♩ = "..math.floor(current_bpm+.5),header,x+w*.72,y+f*3.2,w*.25) end
     self.bookmark_regions={}
-    local top=y+f*4.8+metrics.top_space+(self.reading_options.top or 0)
+    self.practice_points={}
+    self.cursor_regions={}
+    self.cursor_display=nil
+    local top=y+f*4.8+(metrics.top_adjust or 0)+metrics.top_space+(self.reading_options.top or 0)
     for _,line in ipairs(self.pages[self.page] or {}) do
         local ly=top+line.y
         local lineleft=x+metrics.margin
@@ -522,6 +601,16 @@ function Viewer:paintTo(bb,x,y)
                 y1=ly-(metrics.has_score and f*6 or f*.8),
                 y2=ly+(metrics.has_tab and ((self.score.string_count or 6)-1)*metrics.gap+f or f),
                 measure=part.measure,time=part.start_time or 0}
+            self.cursor_regions[#self.cursor_regions+1]={kind='measure',measure=part.measure,first=part.start_time,last=part.end_time,
+                rect=Geom:new{x=math.floor(px),y=math.floor(ly-f*1.8),w=math.max(1,math.floor(pw)),h=math.max(2,math.floor(f*.18))}}
+            local pstate=self:practiceState()
+            if pstate.selection=='measure' and part.first then
+                for _,label in ipairs({'a','b'}) do
+                    if pstate[label] and pstate[label].measure==part.measure then
+                        text(bb,label:upper(),math.floor(f*.65),px+(label=='a' and 2 or f*.8),ly-f*2.65)
+                    end
+                end
+            end
             boundaries[#boundaries+1]={x=px,measure=part.measure,side="left",first=part.first}
             if metrics.has_tab then bb:paintRect(math.floor(px),math.floor(ly),2,math.floor(((self.score.string_count or 6)-1)*metrics.gap),BB.COLOR_BLACK) end
             if part.first then
@@ -583,6 +672,22 @@ function Viewer:paintTo(bb,x,y)
                 ring_spans=not metrics.has_tab and self.score.ring_spans or nil,
                 music=function(label,size,tx,ty,center) music_text(bb,label,size,tx,ty,center) end,
                 text=function(label,size,tx,ty) text(bb,label,size,tx,ty) end})
+        end
+        local practice_state=self:practiceState()
+        for _,point in ipairs(groups) do
+            if not point.group.is_grace and (#point.group.notes>0 or #point.group.rests>0) then
+                local py1=ly-(metrics.has_score and f*7 or f*1.5)
+                local py2=ly+(metrics.has_tab and ((self.score.string_count or 6)-1)*metrics.gap+f*2 or f*2)
+                self.practice_points[#self.practice_points+1]={x=point.x,y1=py1,y2=py2,measure=point.measure,time=point.group.time}
+                self.cursor_regions[#self.cursor_regions+1]={kind='note',measure=point.measure,time=point.group.time,
+                    rect=Geom:new{x=math.floor(point.x-f*.2),y=math.floor(ly-f*1.8),w=math.max(2,math.floor(f*.4)),h=math.max(3,math.floor(f*.4))}}
+                for _,label in ipairs({'a','b'}) do
+                    local mark=practice_state[label]
+                    if practice_state.selection~='measure' and mark and mark.measure==point.measure and mark.time==point.group.time then
+                        text(bb,label:upper(),math.floor(f*.65),point.x,ly-f*2.65)
+                    end
+                end
+            end
         end
         if metrics.has_tab then
         local firstorder=groups[1] and groups[1].order
@@ -750,6 +855,19 @@ function Viewer:paintTo(bb,x,y)
     text(bb,"A+",header,x+w*.68,y+h-f*1.4,nil,self.font>=self.maxfont and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK)
     text(bb,(self.autoturn_active and "▶ " or "")..self.page.." / "..#self.pages,header,x+w*.46,y+h-f*1.4)
     text(bb,"›",header,x+w-metrics.margin-header,y+h-f*1.4)
+    local count=self.practice_count or self.autoturn_count
+    if count then
+        local big=Screen:scaleBySize(26)
+        local bx,by=math.floor(x+w*.2),math.floor(y+h*.78)
+        bb:paintRect(bx,by,math.floor(w*.6),math.floor(big*2.8),BB.COLOR_WHITE)
+        text(bb,"Prepare-se   "..count.beat.." / "..count.beats,big,bx+header,by,math.floor(w*.6-header*2))
+        local bar=count.bar and ("Compasso "..count.bar.." de "..count.bars.."   ") or ""
+        text(bb,bar.."♩ = "..math.floor(count.bpm+.5),header,bx+header,by+big*1.5,math.floor(w*.6-header*2))
+    elseif self.practice_cursor then
+        text(bb,"Treino  ♩ = "..math.floor(self.practice_cursor.bpm+.5).."  ·  volta "..tostring((self.practice_turns or 0)+1),header,x+w*.15,y+h*.87,w*.7)
+    end
+    local region=self:cursorRegion()
+    if region then bb:invertRect(region.x,region.y,region.w,region.h); self.cursor_display=region end
 end
 
 local App = WidgetContainer:extend{ name="euterpe", fullname="Euterpe" }
@@ -768,10 +886,17 @@ function App:open(path)
     local data,err=readfile(path)
     if not data then message("Não foi possível abrir o arquivo.\n"..tostring(err)); return end
     local state=songstate.get(path)
-    local score,problem=parser.parse(data,state.instrument)
-    if not score and state.instrument then score,problem=parser.parse(data) end
-    if not score then message("Não foi possível ler a música.\n"..tostring(problem)); return end
-    local viewer=Viewer:new{score=notation.prepare(score),xml=data,path=path}
+    local parts,problem=parser.parts(data)
+    if not parts or #parts==0 then message("Não foi possível ler a música.\n"..tostring(problem or "Nenhum instrumento compatível.")); return end
+    local selected
+    for _,part in ipairs(parts) do if part.id==state.instrument then selected=part; break end end
+    if not selected then
+        for _,part in ipairs(parts) do if part.score.has_tab then selected=part; break end end
+    end
+    selected=selected or parts[1]
+    selected.prepared=notation.prepare(selected.score)
+    selected.score=nil
+    local viewer=Viewer:new{score=selected.prepared,parts=parts,path=path}
     active_viewer=viewer
     UIManager:show(viewer,"ui",viewer.dimen)
 end

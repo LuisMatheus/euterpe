@@ -17,7 +17,7 @@ local container=assert(viewer.menu_container)
 assert(viewer._zones.euterpe_menu_swipe.handler({direction='south'}))
 assert(viewer.menu_container==container)
 UIManager:forceRePaint()
-assert(#container[1].item_table==5)
+assert(#container[1].item_table==6)
 local oldfont=viewer.font
 container[1]:closeMenu()
 viewer._zones.euterpe_larger.handler()

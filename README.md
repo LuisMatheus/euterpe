@@ -1,11 +1,11 @@
 # Euterpe
 
-Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.3.0 foi desenvolvida para KOReader v2025.04 e testada em emulador.
+Leitor offline de partituras e tablaturas MusicXML para Kindle com jailbreak, KUAL e KOReader. A versão 1.4.0 foi desenvolvida para KOReader v2025.04 e testada em emulador.
 
 ## Instalação
 
 1. Feche o KOReader e conecte o Kindle por USB.
-2. Extraia `Euterpe-v1.3.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
+2. Extraia `Euterpe-v1.4.0.zip` na raiz da memória interna do Kindle. O pacote adiciona as pastas `Euterpe`, `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`.
 3. Ejete o Kindle com segurança, desconecte o cabo e escolha **Euterpe** no KUAL.
 
 Também é possível abrir a biblioteca pelo menu **Ferramentas → Mais ferramentas → Euterpe** do gerenciador de arquivos do KOReader. Na pasta `Euterpe`, copie músicas com extensão `.musicxml`, `.xml` ou `.mxl`. As músicas de demonstração, incluindo **Estudo de banda**, **Estudo de compassos, andamento e letra**, **Estudo de letra e tablatura**, **Estudo de ritmo e comentários**, **Estudo de técnicas**, **Estudo de claves**, **Estudo de articulações** e **Estudo de expressão na guitarra**, acompanham o pacote.
@@ -18,7 +18,7 @@ Copie músicas e pastas para `Euterpe` pelo USB ou use **Opções → Nova pasta
 
 - Toque no topo ou deslize para baixo para abrir o menu. Toque fora ou deslize para cima para fechá-lo.
 - Toque nas laterais da tela para avançar ou voltar uma página.
-- O menu oferece Biblioteca, Legenda, Exibição, Sair e Instrumentos. Os botões A− e A+ ficam no rodapé.
+- O menu oferece Biblioteca, Legenda, Exibição, Sair, Instrumentos e Treino. Os botões A− e A+ ficam no rodapé. Toque em Treino no topo para abrir os controles ou pausar o acompanhamento.
 - O tamanho e o modo de exibição mantêm o trecho atual visível sempre que possível.
 
 ## Instrumentos e ajustes
@@ -29,7 +29,13 @@ Toque no centro do rodapé ou deslize de baixo para cima para abrir os ajustes. 
 
 Na aba de marcadores, adicione um marcador ao trecho aberto ou mantenha um compasso pressionado. A lista permite abrir um marcador e, ao mantê-lo pressionado, renomeá-lo ou excluí-lo. Os marcadores acompanham os arquivos movidos pela biblioteca do Euterpe.
 
-Na aba de virada automática, escolha zero, um ou dois compassos de preparo e inicie a leitura pelo andamento do arquivo. Se faltar andamento, informe o BPM manualmente. A virada acompanha mudanças de andamento e repetições simples. Saltos complexos geram um aviso e são percorridos na ordem escrita. A navegação manual, a abertura dos menus e a suspensão pausam a virada.
+Na aba de virada automática, escolha zero, um ou dois compassos de preparo e inicie a leitura pelo andamento do arquivo. Se faltar andamento, informe o BPM manualmente. A virada acompanha mudanças de andamento e repetições simples. Saltos complexos geram um aviso e são percorridos na ordem escrita. A navegação manual, a abertura dos menus e a suspensão pausam a virada. O preparo exibe a contagem na tela. Um indicador acompanha as notas ou compassos, conforme a opção escolhida em Treino.
+
+## Modo treino
+
+Toque em **Treino**, escolha a seleção por nota ou compasso e marque os pontos A e B tocando no trecho. Use as setas do rodapé para mudar de página durante a seleção. Escolha **Velocidade** para definir de 25% a 200% ou **Ajustar BPM inicial** para definir o andamento do início. A velocidade acompanha proporcionalmente as mudanças de andamento da música. Toque em **Iniciar** para repetir o trecho, com a contagem de preparo antes de cada volta. O contador indica a volta atual.
+
+O botão de treino no topo pausa o acompanhamento. Toque novamente nele para abrir os controles e retomar ou parar. A seleção e a velocidade são guardadas por música e instrumento. O treino segue a ordem escrita entre A e B, e uma nova sessão começa pausada. A navegação manual, os menus, a troca de instrumento e a suspensão interrompem ou pausam o acompanhamento.
 
 ## Atualização de Kindle Music
 
@@ -72,6 +78,8 @@ luajit tests/meter_tempo.lua
 luajit tests/parts.lua
 luajit tests/bass.lua
 luajit tests/timing.lua
+luajit tests/practice.lua
+luajit tests/measure_rest.lua
 luajit tests/continuous.lua
 luajit tests/songstate.lua
 ```

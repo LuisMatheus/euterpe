@@ -32,7 +32,8 @@ function M.paginate(score, width, height, font, show_rhythm, mode, measure_annot
     local has_score=mode=="both" or mode=="score"
     local has_tab=mode~="score"
     local staff_space=has_score and font*7.3 or 0
-    local top_space=font*2.7+staff_space
+    -- Reserve space above the notation for playback and A/B markers.
+    local top_space=font*3.7+staff_space
     local rhythm_space=show_rhythm~=false and math.max(1,#voices)*font*1.7 or 0
     local ring_space=has_tab and #(score.ring_spans or {})>0 and font*.65 or 0
     local string_count=score.string_count or 6

@@ -34,6 +34,22 @@ function M.duration(start_time,end_time,changes,initial_bpm)
     if not bpm or bpm<=0 then return nil end
     return seconds+(end_time-position)*60/bpm
 end
+function M.at(measures,index,position,fallback)
+    local bpm=fallback
+    for mi,measure in ipairs(measures) do
+        if mi>index then break end
+        local changes={}
+        for _,direction in ipairs((measure.score_metadata or measure).directions or {}) do
+            local value=M.tempo(direction)
+            if value and (mi<index or (direction.time or 0)<=position) then
+                changes[#changes+1]={time=direction.time or 0,bpm=value}
+            end
+        end
+        table.sort(changes,function(a,b) return a.time<b.time end)
+        for _,change in ipairs(changes) do bpm=change.bpm end
+    end
+    return bpm
+end
 -- Resolve forward/backward repeat bars and numbered endings in written order.
 function M.order(measures)
     local endings,active={},nil
@@ -106,7 +122,9 @@ function M.timeline(measures,fallback)
         local m=measures[index]
         local seconds=M.duration(0,m.duration or 0,changes[index],starts[index])
         if seconds==nil then return nil,'Informe o andamento para iniciar a virada automática.' end
-        timeline[#timeline+1]={measure=index,seconds=seconds,bpm=starts[index],changes=changes[index]}
+        local bpm=starts[index]
+        for _,change in ipairs(changes[index]) do if change.time<=0 then bpm=change.bpm end end
+        timeline[#timeline+1]={measure=index,seconds=seconds,bpm=bpm,changes=changes[index]}
     end
     return timeline
 end
@@ -137,5 +155,53 @@ function M.steps(measures,pages,fallback,continuous)
         end
     end
     return steps
+end
+
+-- Break playback at note, rest, tempo and page boundaries while retaining repeats.
+function M.indicator_steps(measures,pages,fallback,continuous)
+    local timeline,problem=M.timeline(measures,fallback)
+    if not timeline then return nil,problem end
+    local fragments={}
+    for page_number,page in ipairs(pages) do
+        for line_number,line in ipairs(page) do
+            for _,fragment in ipairs(line) do
+                local by_start=fragments[fragment.measure] or {}; fragments[fragment.measure]=by_start
+                local start=fragment.start_time or 0
+                if not by_start[start] or (continuous and line_number==1) then
+                    by_start[start]={first=start,last=fragment.end_time or fragment.duration,page=page_number}
+                end
+            end
+        end
+    end
+    local out={}
+    for _,entry in ipairs(timeline) do
+        local measure=measures[entry.measure]
+        local starts={}
+        for start in pairs(fragments[entry.measure] or {}) do starts[#starts+1]=start end
+        table.sort(starts)
+        for _,fragment_start in ipairs(starts) do
+            local fragment=fragments[entry.measure][fragment_start]
+            local positions={[fragment.first]=true,[fragment.last]=true}
+            for _,list in ipairs({measure.events or {},measure.rests or {}}) do
+                for _,event in ipairs(list) do
+                    if not (event.rhythm and event.rhythm.grace) and event.time>fragment.first and event.time<fragment.last then positions[event.time]=true end
+                end
+            end
+            for _,change in ipairs(entry.changes) do
+                if change.time>fragment.first and change.time<fragment.last then positions[change.time]=true end
+            end
+            local ordered={}; for position in pairs(positions) do ordered[#ordered+1]=position end
+            table.sort(ordered)
+            for i=1,#ordered-1 do
+                local start,finish=ordered[i],ordered[i+1]
+                local seconds=M.duration(start,finish,entry.changes,entry.bpm)
+                if seconds==nil then return nil,'Informe o andamento para iniciar a virada automática.' end
+                local bpm=entry.bpm
+                for _,change in ipairs(entry.changes) do if change.time<=start then bpm=change.bpm end end
+                out[#out+1]={measure=entry.measure,time=start,page=fragment.page,seconds=seconds,bpm=bpm}
+            end
+        end
+    end
+    return out
 end
 return M

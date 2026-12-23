@@ -65,7 +65,7 @@ Com o KOReader fechado, remova `extensions/euterpe` e `koreader/plugins/euterpe.
 
 ## Euterpe Studio
 
-O [Euterpe Studio](tools/studio/README.md) oferece importação de imagens e PDFs, revisão de tablaturas, sugestões de cifras, validação e comparação de arquivos MusicXML em um aplicativo local executado com Docker. As sugestões devem ser conferidas antes da exportação.
+O [Euterpe Studio](https://github.com/LuisMatheus/euterpe-studio), agora em um projeto separado, oferece importação de imagens e PDFs, revisão de tablaturas, sugestões de cifras, validação e comparação de arquivos MusicXML em um aplicativo local executado com Docker. As sugestões devem ser conferidas antes da exportação.
 
 ## Desenvolvimento e licença
 

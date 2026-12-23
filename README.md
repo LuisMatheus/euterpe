@@ -63,6 +63,10 @@ O leitor aceita partituras `score-partwise` e aceita MusicXML comprimido em MXL.
 
 Com o KOReader fechado, remova `extensions/euterpe` e `koreader/plugins/euterpe.koplugin`. A pasta `Euterpe` contém suas músicas e pode ser preservada. A configuração de tamanho fica nas configurações do KOReader.
 
+## Euterpe Studio
+
+O [Euterpe Studio](tools/studio/README.md) oferece importação de imagens e PDFs, revisão de tablaturas, sugestões de cifras, validação e comparação de arquivos MusicXML em um aplicativo local executado com Docker. As sugestões devem ser conferidas antes da exportação.
+
 ## Desenvolvimento e licença
 
 O aplicativo é distribuído sob a licença MIT. O parser [SLAXML](https://github.com/Phrogz/SLAXML) é incluído sob sua própria licença MIT em `koreader/plugins/euterpe.koplugin/SLAXML-LICENSE.txt`. O arquivo em `tests/fixtures` é o [exemplo oficial MusicXML do W3C](https://github.com/w3c/musicxml/blob/gh-pages/docs/src/data/examples/musicxml/tutorial-tablature.musicxml).

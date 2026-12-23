@@ -1,0 +1,24 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - projects:/data
+    networks:
+      - frontend
+      - backend
+    restart: unless-stopped
+  advanced:
+    build: ./advanced
+    networks:
+      - backend
+    restart: unless-stopped
+    environment:
+      - CUDA_VISIBLE_DEVICES=-1
+volumes:
+  projects:
+networks:
+  frontend:
+  backend:
+    internal: true

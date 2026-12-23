@@ -19,6 +19,20 @@ O reconhecimento de imagens é aproximado. Revise cada compasso, inclusive os qu
 
 A afinação é informada em números MIDI, da corda mais aguda à mais grave. Por exemplo, 64,59,55,50,45,40 corresponde à guitarra em afinação padrão. Uma nota abafada precisa de uma casa confirmada. Arquivos originais permanecem intactos.
 
+## Modelo opcional para guitarra
+
+O botão **Analisar com modelo de guitarra** usa o [Guitar Tab OMR](https://huggingface.co/kk9293/guitar-tab-omr) em um serviço local separado. Ele é opcional porque a página do modelo informa `license: other` sem detalhar os termos, e o repositório de inferência não informa uma licença. Consulte os termos do autor antes de usar. Os pesos e o código do modelo não fazem parte deste repositório; o build do perfil os baixa das fontes oficiais, fixa as versões e verifica seus hashes. Nenhum arquivo de música é enviado à internet.
+
+Para ativar o perfil, na pasta `tools/studio`, execute:
+
+```sh
+docker compose --profile guitar-model up -d --build
+```
+
+Importe uma imagem ou PDF na aba **Transcrição**, selecione a página e clique em **Analisar com modelo de guitarra**. O Studio recorta os sistemas reconhecidos e oferece o resultado como um novo projeto, sem substituir o original salvo. Para voltar ao projeto anterior antes de abrir outro arquivo, use **Desfazer**. Em PDFs com várias páginas, analise cada página e use **Adicionar página ao projeto** para reunir os resultados sem apagar os compassos já revisados. O modelo aceita somente guitarra de seis cordas e funciona melhor com tablaturas digitais nítidas. Notas e ritmos são sugestões e devem ser confirmados. Se a duração sugerida exceder a fórmula de compasso, o Studio sinaliza o problema e impede a exportação até que seja corrigido. A ordem de cordas do modelo é convertida para o padrão MusicXML. O modelo não retorna coordenadas de cada nota, portanto as sugestões não recebem marcadores precisos sobre a imagem; compare cada compasso na lista com a página original. Técnicas e símbolos sem conversão ficam indicados para revisão, e compassos vazios ou ausentes também devem ser conferidos.
+
+A análise roda em CPU e pode levar alguns minutos. O primeiro build baixa mais de 190 MB de pesos, além das dependências de PyTorch. Para desligar o perfil, pare os serviços com `docker compose --profile guitar-model down` e inicie o projeto normalmente com `docker compose up -d`.
+
 ## Partitura convencional com Oemer
 
 A aba **Partitura** usa [Oemer](https://github.com/BreezeWhite/oemer) 0.1.8, distribuído sob a licença MIT, para produzir uma partitura MusicXML a partir de uma imagem ou de uma página de PDF. Escolha a página, reconheça, revise e baixe o arquivo ou abra-o na validação. A opção de correção de inclinação pode ajudar em fotos. Oemer usa um serviço Docker separado, sem acesso à internet durante o processamento; seus modelos são baixados e verificados na construção da imagem. Em CPU a análise pode levar vários minutos por página e consumir vários gigabytes de memória.
@@ -53,6 +67,7 @@ Também é possível importar texto ASCII com o comando `import`. O relatório d
 
 ```sh
 docker compose run --rm -v "$PWD/tests:/app/tests:ro" studio python -m unittest discover -s tests -v
+docker run --rm --network none -v "$PWD:/app:ro" -w /app node:22-alpine node tests/model_merge.js
 ```
 
 Os testes usam exemplos originais de tablatura. O teste opcional de OCR em imagens sintéticas roda com `docker compose run --rm -v "$PWD/tests:/app/tests:ro" studio python tests/benchmark_ocr.py`. O teste `tests/benchmark_model_assisted.py` mede cenários de baixa resolução com sugestões de altura ideais e informa também o total de candidatos. Esse teste não mede o desempenho real do modelo nem garante precisão em imagens arbitrárias. O esquema MusicXML é fornecido sob os termos indicados nos próprios arquivos da pasta `schema`. O modelo e suas dependências mantêm suas próprias licenças e avisos, incluindo os [avisos de terceiros do Score Reader](https://github.com/Luckolite/Score-Reader/blob/main/THIRD_PARTY_NOTICES.md).

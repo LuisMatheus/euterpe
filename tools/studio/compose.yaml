@@ -21,6 +21,19 @@ services:
     networks:
       - backend
     restart: unless-stopped
+  guitar:
+    profiles: ["guitar-model"]
+    build: ./guitar
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
 volumes:
   projects:
 networks:

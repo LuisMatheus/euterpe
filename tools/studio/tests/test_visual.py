@@ -33,6 +33,18 @@ class TestVisual(unittest.TestCase):
         self.assertEqual(len(p['pages'][0]['systems']),1)
         self.assertTrue(any(n['fret']==5 for m in p['measures'] for e in m['events'] for n in e['notes']))
 
+    def test_tab_line_with_many_glyph_interruptions_is_kept(self):
+        doc=fitz.open();page=doc.new_page(width=600,height=300)
+        for y in range(100,201,20):
+            if y==120:
+                for left,right in ((20,120),(220,320),(380,580)):page.draw_line((left,y),(right,y),width=.6)
+            else:page.draw_line((20,y),(580,y),width=.6)
+        for x in (20,580):page.draw_line((x,100),(x,200),width=.6)
+        page.insert_text((100,103),'5',fontsize=9)
+        p=scan_document(doc.tobytes(),'broken-lines.pdf')
+        self.assertEqual(len(p['pages'][0]['systems']),1)
+        self.assertTrue(any(n['string']==1 and n['fret']==5 for m in p['measures'] for e in m['events'] for n in e['notes']))
+
     def test_raster_image(self):
         doc=fitz.open(stream=self.fixture(),filetype='pdf')
         data=doc[0].get_pixmap(matrix=fitz.Matrix(2.5,2.5)).tobytes('png')

@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 import projects
 from enhance import merge_candidates
 from guided import recover_frets
+from tabmodel import predictions_to_project
 from harmony import accept as accept_chord
 import urllib.request
 import urllib.error
@@ -129,4 +130,45 @@ def score_ocr(req:Request):
         except (urllib.error.URLError,TimeoutError) as exc:raise StudioError('O serviço Oemer não está disponível: '+str(exc)) from exc
         xml=normalize_oemer(result.get('xml',''))
         return {'xml':xml}
+    return run(process)
+
+@app.post('/api/guitar-model')
+def guitar_model(req:Request):
+    def process():
+        project=req.project
+        if project.get('strings')!=6:raise StudioError('O modelo de guitarra aceita seis cordas.')
+        page=next((p for p in project.get('pages',[]) if p.get('number')==req.page),None)
+        if not page or not page.get('image','').startswith('data:image/png;base64,'):raise StudioError('Página de imagem inválida.')
+        systems=page.get('systems',[])
+        if not 1<=len(systems)<=20:raise StudioError('Use uma página com até 20 sistemas de tablatura.')
+        raw=base64.b64decode(page['image'].split(',',1)[1],validate=True)
+        if len(raw)>16*1024*1024:raise StudioError('Imagem excede 16 MiB.')
+        clips=[]
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.width*image.height>24_000_000:raise StudioError('Imagem excede 24 megapixels.')
+            for i,system in enumerate(systems):
+                lines=system.get('lines',[])
+                if len(lines)!=6:raise StudioError('Sistema de tablatura inválido.')
+                sp=abs(lines[1]-lines[0])
+                if sp<=0:raise StudioError('Sistema de tablatura inválido.')
+                # Keep the complete standard staff and its stems above TAB.
+                top=max(0,int(lines[0]-14*sp))
+                if i:top=max(top,int(systems[i-1]['lines'][-1]+sp))
+                bottom=min(image.height,int(lines[-1]+3*sp))
+                left=max(0,int(system['x0']-6*sp));right=min(image.width,int(system['x1']+3*sp))
+                if right<=left or bottom<=top:raise StudioError('Recorte inválido da tablatura.')
+                output=io.BytesIO();image.crop((left,top,right,bottom)).save(output,format='PNG')
+                clips.append({'system':i,'image':base64.b64encode(output.getvalue()).decode()})
+        request=urllib.request.Request('http://guitar:8000/recognize',data=json.dumps({'clips':clips}).encode(),headers={'Content-Type':'application/json'})
+        try:
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request,timeout=1230) as response:result=json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:detail=json.loads(exc.read(65536)).get('detail','Erro no modelo de guitarra.')
+            except (ValueError,OSError):detail='Erro no modelo de guitarra.'
+            raise StudioError(str(detail)) from exc
+        except (urllib.error.URLError,TimeoutError) as exc:raise StudioError('Modelo de guitarra indisponível. Execute docker compose --profile guitar-model up -d --build. '+str(exc)) from exc
+        draft=predictions_to_project(result.get('predictions',[]),project,req.page)
+        draft['warnings'].extend(str(w) for w in result.get('warnings',[]))
+        return {'project':draft}
     return run(process)

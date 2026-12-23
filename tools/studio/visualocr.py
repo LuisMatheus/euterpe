@@ -158,7 +158,8 @@ def scan_page(gray, vector_words=None, count=6, page_number=1, enable_ocr=True, 
     # Real TAB rules span approximately the same width across every string.
     def same_width(group):
         lengths=[int(np.count_nonzero(horizontal[max(0,y-1):y+2,:].any(axis=0))) for y in group]
-        return min(lengths)>=.80*float(np.median(lengths))
+        # Glyphs and techniques can interrupt a substantial part of a real line.
+        return min(lengths)>=.70*float(np.median(lengths))
     staffs=[(group,spacing) for group,spacing in staffs if same_width(group)]
     if len(staffs)>1:
         typical=float(np.median([spacing for _,spacing in staffs]))

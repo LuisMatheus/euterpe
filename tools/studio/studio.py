@@ -39,6 +39,23 @@ def write_duration_notation(note,notation):
         ET.SubElement(modification,'actual-notes').text=str(tuplet[0])
         ET.SubElement(modification,'normal-notes').text=str(tuplet[1])
 
+def event_duration_notation(event,value):
+    explicit=event.get('rhythm_notation')
+    if not explicit:return duration_notation(value)
+    if not isinstance(explicit,dict):raise StudioError('Confira a figura rítmica sugerida.')
+    bases={'whole':Fraction(4),'half':Fraction(2),'quarter':Fraction(1),'eighth':Fraction(1,2),
+           '16th':Fraction(1,4),'32nd':Fraction(1,8),'64th':Fraction(1,16),'128th':Fraction(1,32),'256th':Fraction(1,64)}
+    name=explicit.get('type');dots=explicit.get('dots',0);ratio=explicit.get('tuplet')
+    if name not in bases or type(dots)!=int or not 0<=dots<=2:raise StudioError('Confira a figura rítmica sugerida.')
+    actual=normal=None
+    if ratio is not None:
+        if not isinstance(ratio,list) or len(ratio)!=2 or any(type(v)!=int or not 1<=v<=32 for v in ratio):raise StudioError('Confira a quiáltera sugerida.')
+        actual,normal=ratio
+    expected=bases[name]*Fraction(2**(dots+1)-1,2**dots)
+    if ratio:expected*=Fraction(normal,actual)
+    if expected!=value:raise StudioError('A figura rítmica não corresponde à duração informada.')
+    return name,dots,tuple(ratio) if ratio else None
+
 def parse_tab(text):
     """Read ASCII TAB and retain horizontal onset columns. Rhythm requires review."""
     lines = []
@@ -90,12 +107,20 @@ def export_project(project):
         pl = ET.SubElement(root, 'part-list'); sp = ET.SubElement(pl, 'score-part', id='P1'); ET.SubElement(sp, 'part-name').text = 'Guitarra'
         part = ET.SubElement(root, 'part', id='P1'); divisions = 6720
         if not project['measures']: raise StudioError('O projeto precisa de pelo menos um compasso.')
+        active_meter=meter
         for index, measure in enumerate(project['measures']):
             if not measure['events']: raise StudioError('Compasso '+str(measure.get('number',index+1))+' vazio. Acrescente uma pausa ou remova o compasso.')
             m = ET.SubElement(part, 'measure', number=str(measure.get('number', index+1)))
             local_meter=measure.get('meter')
             if local_meter and (len(local_meter)!=2 or not all(isinstance(x,int) and x>0 for x in local_meter) or local_meter[1] not in (1,2,4,8,16,32)):
                 raise StudioError('Confira a fórmula de compasso no compasso '+str(measure.get('number',index+1))+'.')
+            if local_meter:active_meter=local_meter
+            if project.get('model_analyzed_pages'):
+                if measure.get('meter_suggestion') and not local_meter:
+                    raise StudioError('Confirme ou informe a fórmula de compasso no compasso '+str(measure.get('number',index+1))+'.')
+                if active_meter:
+                    total=sum((Fraction(str(e.get('duration') or 0)).limit_denominator(960) for e in measure['events']),Fraction(0))
+                    if total>Fraction(active_meter[0]*4,active_meter[1]):raise StudioError('A duração ultrapassa a fórmula de compasso no compasso '+str(measure.get('number',index+1))+'. Confira o ritmo.')
             if index == 0:
                 attr = ET.SubElement(m, 'attributes'); ET.SubElement(attr, 'divisions').text = str(divisions)
                 first_meter=local_meter or meter
@@ -128,11 +153,12 @@ def export_project(project):
                     b=ET.SubElement(h,'bass');ET.SubElement(b,'bass-step').text=bass
                     if bacc: ET.SubElement(b,'bass-alter').text='1' if bacc=='#' else '-1'
             for event in measure['events']:
+                if event.get('rest_conflict'):raise StudioError('Escolha entre pausa e notas no evento sinalizado antes de exportar.')
                 raw_duration=Fraction(str(event.get('duration') or 0)); rounded=raw_duration.limit_denominator(960)
                 if abs(float(raw_duration-rounded))>1e-7: raise StudioError('Confirme uma duração válida para cada evento.')
                 duration = rounded*divisions
                 if duration <= 0 or duration.denominator != 1: raise StudioError('Confirme uma duração válida para cada evento.')
-                notation=duration_notation(rounded)
+                notation=event_duration_notation(event,rounded)
                 if event.get('rest'):
                     note=ET.SubElement(m,'note'); ET.SubElement(note,'rest'); ET.SubElement(note,'duration').text=str(int(duration)); ET.SubElement(note,'voice').text='1';write_duration_notation(note,notation); continue
                 notes = event.get('notes', [])

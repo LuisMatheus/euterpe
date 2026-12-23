@@ -62,23 +62,36 @@ def _ocr_words(binary,horizontal,staffs):
     with tempfile.TemporaryDirectory() as d:
         for group,spacing in staffs:
             for row in group:
-                top=max(0,int(row-spacing*.48)); bottom=min(cleaned.shape[0],int(row+spacing*.48)+1)
-                band=cleaned[top:bottom,:]
-                if np.count_nonzero(band)<10: continue
-                # Small screen captures need magnification before Tesseract.
-                scale=max(1,min(4,int(round(48/spacing))))
-                enlarged=cv2.resize(255-band,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
-                path=str(Path(d)/'notes.png'); cv2.imwrite(path,enlarged)
-                result=subprocess.run(['tesseract',path,'stdout','--psm','7','-c','tessedit_char_whitelist=0123456789xX','tsv'],capture_output=True,text=True,timeout=30,check=True)
-                if not any(len(line.split('\t'))>=12 and line.split('\t')[11] for line in result.stdout.splitlines()[1:]):
-                    result=subprocess.run(['tesseract',path,'stdout','--psm','6','-c','tessedit_char_whitelist=0123456789xX','tsv'],capture_output=True,text=True,timeout=30,check=True)
-                for line in result.stdout.splitlines()[1:]:
-                    cols=line.split('\t')
-                    if len(cols)<12 or not re.fullmatch(r'\d{1,2}|[xX]',cols[11]): continue
-                    try:
-                        x,y,w,h=map(int,cols[6:10]); confidence=float(cols[10])/100
-                    except ValueError: continue
-                    words.append((x/scale,y/scale+top,(x+w)/scale,(y+h)/scale+top,cols[11],confidence,'imagem'))
+                # Sparse-layout OCR on a wider crop recovers small digits next to
+                # bends and slides, while the centre filter prevents assigning
+                # a neighbouring string's digit to this string.
+                passes=[(.48,7)]
+                if spacing<=24: passes.append((.70,11))
+                row_words=[]
+                for half,psm in passes:
+                    top=max(0,int(row-spacing*half)); bottom=min(cleaned.shape[0],int(row+spacing*half)+1)
+                    band=cleaned[top:bottom,:]
+                    if np.count_nonzero(band)<10: continue
+                    scale=max(1,min(4,int(round(48/spacing))))
+                    enlarged=cv2.resize(255-band,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
+                    path=str(Path(d)/'notes.png'); cv2.imwrite(path,enlarged)
+                    command=['tesseract',path,'stdout','--psm',str(psm),'-c','tessedit_char_whitelist=0123456789xX','tsv']
+                    result=subprocess.run(command,capture_output=True,text=True,timeout=30,check=True)
+                    if psm==7 and not any(len(line.split('\t'))>=12 and line.split('\t')[11] for line in result.stdout.splitlines()[1:]):
+                        command[4]='6'
+                        result=subprocess.run(command,capture_output=True,text=True,timeout=30,check=True)
+                    for line in result.stdout.splitlines()[1:]:
+                        cols=line.split('\t')
+                        if len(cols)<12 or not re.fullmatch(r'\d{1,2}|[xX]',cols[11]): continue
+                        try:
+                            x,y,w,h=map(int,cols[6:10]); confidence=float(cols[10])/100
+                        except ValueError: continue
+                        x,y,x2,y2=x/scale,y/scale+top,(x+w)/scale,(y+h)/scale+top
+                        if abs((y+y2)/2-row)>spacing*.5:continue
+                        xc=(x+x2)/2
+                        if any(abs(xc-(old[0]+old[2])/2)<max(3,spacing*.45) for old in row_words):continue
+                        row_words.append((x,y,x2,y2,cols[11],confidence,'imagem'))
+                words.extend(row_words)
     return words
 
 def _ocr_annotations(gray):

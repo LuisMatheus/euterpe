@@ -9,8 +9,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from studio import StudioError, import_ascii, export_project, analyse_chords, validate, compare, unpack_mxl
+from studio import StudioError, import_ascii, export_project, analyse_chords, validate, compare, unpack_mxl, normalize_oemer
 from visualocr import scan_document
+import fitz
+from PIL import Image, ImageOps
 import projects
 from enhance import merge_candidates
 from guided import recover_frets
@@ -31,6 +33,7 @@ class Request(BaseModel):
     project_id:str=''
     page:int=1
     candidate:dict={}
+    deskew:bool=False
 
 def run(fn):
     try: return fn()
@@ -94,3 +97,36 @@ def enhance(req:Request):
 
 @app.post('/api/accept-chord')
 def accept_suggestion(req:Request): return run(lambda:{'xml':accept_chord(req.text,req.candidate)})
+
+@app.post('/api/oemer')
+def score_ocr(req:Request):
+    def process():
+        raw=base64.b64decode(req.data,validate=True)
+        if len(raw)>16*1024*1024:raise StudioError('Arquivo excede 16 MiB.')
+        ext=Path(req.filename).suffix.lower()
+        if ext=='.pdf':
+            doc=fitz.open(stream=raw,filetype='pdf')
+            if doc.needs_pass:raise StudioError('PDF protegido por senha não é suportado.')
+            if doc.page_count>40 or not 1<=req.page<=doc.page_count:raise StudioError('Página inválida ou PDF excede 40 páginas.')
+            page=doc[req.page-1];scale=2.5
+            if page.rect.width*scale*page.rect.height*scale>24_000_000:raise StudioError('Página excede 24 megapixels.')
+            image=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False).tobytes('png')
+        elif ext in ('.png','.jpg','.jpeg'):
+            if req.page!=1:raise StudioError('Imagens têm apenas uma página.')
+            with Image.open(io.BytesIO(raw)) as source:
+                if source.width*source.height>24_000_000:raise StudioError('Imagem excede 24 megapixels.')
+                output=io.BytesIO();ImageOps.exif_transpose(source).convert('RGB').save(output,format='PNG');image=output.getvalue()
+        else:raise StudioError('Use PDF, PNG ou JPEG.')
+        payload=json.dumps({'image':base64.b64encode(image).decode(),'deskew':req.deskew}).encode()
+        request=urllib.request.Request('http://oemer:8000/recognize',data=payload,headers={'Content-Type':'application/json'})
+        try:
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request,timeout=1230) as response:result=json.load(response)
+        except urllib.error.HTTPError as exc:
+            try:detail=json.loads(exc.read(65536)).get('detail','Erro no Oemer.')
+            except (ValueError,OSError):detail='Erro no Oemer.'
+            raise StudioError(str(detail)) from exc
+        except (urllib.error.URLError,TimeoutError) as exc:raise StudioError('O serviço Oemer não está disponível: '+str(exc)) from exc
+        xml=normalize_oemer(result.get('xml',''))
+        return {'xml':xml}
+    return run(process)

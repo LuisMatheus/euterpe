@@ -38,9 +38,14 @@ def merge_candidates(project,page_number,result):
     for candidate in result.get('events',[]):
         if any(candidate.get(k) is None for k in ('x','y','midi')):continue
         x=float(candidate['x'])*page['width']/width;y=float(candidate['y'])*page['height']/height
+        model_tuning=result.get('tabTuning')
+        verified=(model_tuning==project.get('tuning') and int(project.get('capo',0))==0 and isinstance(candidate.get('tabString'),int) and isinstance(candidate.get('tabFret'),int) and 1<=candidate['tabString']<=len(model_tuning) and 0<=candidate['tabFret']<=36)
+        guided=(isinstance(candidate.get('guidedString'),int) and isinstance(candidate.get('guidedFret'),int) and 1<=candidate['guidedString']<=len(project['tuning']) and 0<=candidate['guidedFret']<=36 and project['tuning'][candidate['guidedString']-1]+candidate['guidedFret']+int(project.get('capo',0))==int(candidate['midi']))
+        explicit_string=candidate['tabString'] if verified else candidate['guidedString'] if guided else None
         options=[]
         for i,t in enumerate(targets):
             if i in used or t['pitch']%12!=int(candidate['midi'])%12:continue
+            if explicit_string and t['note'].get('string')!=explicit_string:continue
             dx=abs(x-t['x']);dy=abs(y-t['y'])
             system=t.get('system'); above=system and system['x0']<=x<=system['x1'] and 0<=system['lines'][0]-y<=12*t['spacing']
             if dx<=t['tolerance'] and (dy<=t['tolerance'] or above):
@@ -59,14 +64,12 @@ def merge_candidates(project,page_number,result):
                 measure=next((m for m in project['measures'] if m.get('page')==page_number and m.get('system')==si and m.get('bbox') and m['bbox'][0]<=x<m['bbox'][2]),None)
                 if measure is None:continue
                 event=next((e for e in measure['events'] if abs(e.get('source_x',-1000)-x)<spacing*.55),None)
-                if event and any(n.get('model_pitch_midi')==int(candidate['midi']) for n in event.get('notes',[])):continue
-                model_tuning=result.get('tabTuning')
-                verified=(model_tuning==project.get('tuning') and int(project.get('capo',0))==0 and isinstance(candidate.get('tabString'),int) and isinstance(candidate.get('tabFret'),int) and 1<=candidate['tabString']<=len(model_tuning) and 0<=candidate['tabFret']<=36)
-                guided=(isinstance(candidate.get('guidedString'),int) and isinstance(candidate.get('guidedFret'),int) and 1<=candidate['guidedString']<=len(project['tuning']) and 0<=candidate['guidedFret']<=36 and project['tuning'][candidate['guidedString']-1]+candidate['guidedFret']+int(project.get('capo',0))==int(candidate['midi']))
+                if event and any(n.get('model_pitch_midi')==int(candidate['midi']) and (not explicit_string or not n.get('string') or n['string']==explicit_string) for n in event.get('notes',[])):continue
                 string=candidate['tabString'] if verified else candidate['guidedString'] if guided else None
                 fret=candidate['tabFret'] if verified else candidate['guidedFret'] if guided else None
                 marker_y=system['lines'][string-1] if string else system['lines'][0]-spacing*.25
-                note={'string':string,'fret':fret,'model_pitch_midi':int(candidate['midi']),'bbox':[x-5,marker_y-5,x+5,marker_y+5],'page':page_number,'needs_review':True,'source':'partitura e TAB' if verified or guided else 'partitura'}
+                source=('padrão visual da página' if guided and candidate.get('guidedMethod')=='padrão visual da página' else 'partitura e TAB' if verified or guided else 'partitura')
+                note={'string':string,'fret':fret,'model_pitch_midi':int(candidate['midi']),'bbox':[x-5,marker_y-5,x+5,marker_y+5],'page':page_number,'needs_review':True,'source':source}
                 if event:event['notes'].append(note)
                 else:
                     event={'source_x':x,'notes':[note],'duration':None};measure['events'].append(event);measure['events'].sort(key=lambda e:e.get('source_x',0))
@@ -109,4 +112,17 @@ def merge_candidates(project,page_number,result):
             if kind=='bend' and isinstance(effect.get('semitones'),(float,int)) and 0<effect['semitones']<=4:suggestion['bend_alter']=effect['semitones']
             target['note']['technique_suggestion']=suggestion
         elif effect.get('vibrato'):target['note']['technique_suggestion']={'technique':'vibrato','reason':'análise musical avançada'}
+    # Help prioritise review without removing any OCR candidates. Missing or
+    # transposed model pitches are possible, so this is never confirmation.
+    for target in targets:
+        note=target['note'];system=target.get('system');spacing=target['spacing']
+        if note.get('origin')!='imagem' or not system:continue
+        nearby=[]
+        for c in result.get('events',[]):
+            if any(not isinstance(c.get(k),(float,int)) for k in ('x','y','midi')):continue
+            x=float(c['x'])*page['width']/width;y=float(c['y'])*page['height']/height
+            if not (system['x0']<=x<=system['x1'] and system['lines'][0]-12*spacing<=y<=system['lines'][-1]+spacing):continue
+            nearby.append((x,int(c['midi'])))
+        if nearby:
+            note['model_corroborated']=any(abs(x-target['x'])<=max(8,spacing*.8) and abs(pitch-target['pitch'])<=1 for x,pitch in nearby)
     return project,matched

@@ -24,17 +24,40 @@ class TestEnhance(unittest.TestCase):
         model['measureCount']=2;p,_=merge_candidates(PROJECT,1,model)
         self.assertNotIn('meter_suggestion',p['measures'][0])
 
+    def test_uncorroborated_ocr_is_flagged_without_being_removed(self):
+        from copy import deepcopy
+        project=deepcopy(PROJECT)
+        first=project['measures'][0]['events'][0]['notes'][0]
+        first.update(origin='imagem',needs_review=True)
+        project['measures'][0]['events'].append({'notes':[{'string':3,'fret':7,'bbox':[195,135,205,145],'origin':'imagem','needs_review':True}]})
+        model={'width':1000,'height':1000,'events':[{'x':100,'y':20,'midi':58}]}
+        p,_=merge_candidates(project,1,model)
+        notes=[n for e in p['measures'][0]['events'] for n in e['notes']]
+        self.assertEqual(len(notes),2)
+        self.assertTrue(notes[0]['model_corroborated']);self.assertFalse(notes[1]['model_corroborated'])
+        self.assertTrue(all(n['needs_review'] for n in notes))
+
     def test_guided_recovery_stays_unconfirmed(self):
         project={'tuning':[64,59,55,50,45,40],'capo':0,'pages':[{'number':1,'width':1000,'height':1000,'systems':[{'x0':0,'x1':1000,'lines':[100,120,140,160,180,200]}]}],'measures':[{'page':1,'system':0,'bbox':[0,80,1000,220],'events':[]}]}
-        model={'width':1000,'height':1000,'events':[{'x':100,'y':20,'midi':58,'guidedString':3,'guidedFret':3}]}
+        model={'width':1000,'height':1000,'events':[{'x':100,'y':20,'midi':58,'guidedString':3,'guidedFret':3,'guidedMethod':'padrão visual da página'}]}
         p,count=merge_candidates(project,1,model);self.assertEqual(count,1)
-        note=p['measures'][0]['events'][0]['notes'][0];self.assertEqual((note['string'],note['fret']),(3,3));self.assertTrue(note['needs_review'])
+        note=p['measures'][0]['events'][0]['notes'][0];self.assertEqual((note['string'],note['fret']),(3,3));self.assertTrue(note['needs_review']);self.assertEqual(note['source'],'padrão visual da página')
 
     def test_standard_score_unmatched_note_keeps_string_unknown(self):
         project={'tuning':[64,59,55,50,45,40],'capo':0,'pages':[{'number':1,'width':1000,'height':1000,'systems':[{'x0':0,'x1':1000,'lines':[100,120,140,160,180,200]}]}],'measures':[{'page':1,'system':0,'bbox':[0,80,1000,220],'events':[]}]}
         model={'width':1000,'height':1000,'events':[{'x':100,'y':20,'midi':58,'startBeat':0,'durationBeats':.5,'durationFallback':False}]}
         p,count=merge_candidates(project,1,model);self.assertEqual(count,1)
         note=p['measures'][0]['events'][0]['notes'][0];self.assertIsNone(note['string']);self.assertIsNone(note['fret']);self.assertTrue(note['needs_review'])
+
+    def test_same_pitch_on_two_strings_remains_a_chord(self):
+        project={'tuning':[64,59,55,50,45,40],'capo':0,'pages':[{'number':1,'width':1000,'height':1000,'systems':[{'x0':0,'x1':1000,'lines':[100,120,140,160,180,200]}]}],'measures':[{'page':1,'system':0,'bbox':[0,80,1000,220],'events':[]}]}
+        model={'width':1000,'height':1000,'tabTuning':project['tuning'],'events':[{'x':100,'y':20,'midi':64,'tabString':1,'tabFret':0},{'x':100,'y':20,'midi':64,'tabString':2,'tabFret':5}]}
+        p,count=merge_candidates(project,1,model)
+        notes=p['measures'][0]['events'][0]['notes']
+        self.assertEqual(count,2);self.assertEqual({(n['string'],n['fret']) for n in notes},{(1,0),(2,5)})
+        self.assertTrue(all(n['needs_review'] for n in notes))
+        again,_=merge_candidates(p,1,model)
+        self.assertEqual(len(again['measures'][0]['events'][0]['notes']),2)
 
     def test_adds_missing_note_but_requires_review(self):
         project={'tuning':[64,59,55,50,45,40],'capo':0,'pages':[{'number':1,'width':1000,'height':1000,'systems':[{'x0':0,'x1':1000,'lines':[100,120,140,160,180,200]}]}],'measures':[{'page':1,'bbox':[0,80,1000,220],'events':[]}]}

@@ -1,7 +1,8 @@
 import base64,io,types,unittest
 from unittest.mock import patch
+import numpy as np
 from PIL import Image,ImageDraw,ImageFont
-from guided import recover_frets
+from guided import recover_frets,recover_patterns
 
 class TestGuided(unittest.TestCase):
     def fixture(self):
@@ -22,4 +23,32 @@ class TestGuided(unittest.TestCase):
         with patch('guided.subprocess.run') as run:
             recovered=recover_frets(self.fixture(),1,model)
         self.assertFalse(any('guidedString' in x for x in recovered['events']));run.assert_not_called()
+
+    def test_repeated_visual_pattern_is_only_a_suggestion(self):
+        project=self.fixture();page=project['pages'][0]
+        image=np.zeros((260,400),dtype=np.uint8)
+        glyph=np.array([[255,255,255,255,255,255],[0,0,0,0,255,0],[0,0,0,255,0,0],
+                        [0,0,255,0,0,0],[0,0,255,0,0,0],[0,255,0,0,0,0],
+                        [0,255,0,0,0,0],[255,0,0,0,0,0],[255,0,0,0,0,0],[255,0,0,0,0,0]],dtype=np.uint8)
+        image[135:145,96:102]=glyph;image[135:145,196:202]=glyph
+        project['measures'][0]['events']=[{'notes':[{'string':3,'fret':7,'bbox':[96,135,102,145]}]}]
+        model={'width':400,'height':260,'events':[{'x':99,'y':30,'midi':62},{'x':199,'y':30,'midi':62}]}
+        result=recover_patterns(project,page,model,image)
+        self.assertEqual((result['events'][1]['guidedString'],result['events'][1]['guidedFret']),(3,7))
+        self.assertEqual(result['events'][1]['guidedMethod'],'padrão visual da página')
+        self.assertNotIn('needs_review',result['events'][1])
+        # A contradictory pitch must not bootstrap the pattern.
+        model={'width':400,'height':260,'events':[{'x':99,'y':30,'midi':61},{'x':199,'y':30,'midi':62}]}
+        self.assertNotIn('guidedString',recover_patterns(project,page,model,image)['events'][1])
+
+    def test_model_templates_require_the_same_tuning_and_pitch(self):
+        project=self.fixture();page=project['pages'][0]
+        image=np.zeros((260,400),dtype=np.uint8)
+        image[135:145,96:102]=np.array([[255,255,255,255,255,255],[0,0,0,0,255,0],[0,0,0,255,0,0],[0,0,255,0,0,0],[0,0,255,0,0,0],[0,255,0,0,0,0],[0,255,0,0,0,0],[255,0,0,0,0,0],[255,0,0,0,0,0],[255,0,0,0,0,0]],dtype=np.uint8)
+        image[135:145,196:202]=image[135:145,96:102]
+        events=[{'x':99,'y':30,'midi':62,'tabString':3,'tabFret':7},{'x':199,'y':30,'midi':62}]
+        model={'width':400,'height':260,'tabTuning':[64,59,55,50,45,39],'events':events}
+        self.assertNotIn('guidedString',recover_patterns(project,page,model,image)['events'][1])
+        model['tabTuning']=project['tuning'][:]
+        self.assertEqual(recover_patterns(project,page,model,image)['events'][1]['guidedFret'],7)
 if __name__=='__main__':unittest.main()

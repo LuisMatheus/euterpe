@@ -16,6 +16,11 @@ services:
     restart: unless-stopped
     environment:
       - CUDA_VISIBLE_DEVICES=-1
+  oemer:
+    build: ./oemer
+    networks:
+      - backend
+    restart: unless-stopped
 volumes:
   projects:
 networks:

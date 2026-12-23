@@ -42,6 +42,28 @@ class TestVisual(unittest.TestCase):
         notes=[n for m in p['measures'] for e in m['events'] for n in e['notes']]
         self.assertTrue(all(n.get('needs_review') for n in notes))
 
+    def test_small_staff_sparse_ocr_adds_missing_notes_without_duplicates(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import numpy as np
+        from visualocr import _ocr_words
+        rows=[100,120,140,160,180,200]
+        binary=np.zeros((260,400),dtype='uint8')
+        for row in rows:
+            binary[row-3:row+4,97:103]=255
+            binary[row-3:row+4,177:183]=255
+        def tesseract(command,**kwargs):
+            psm=command[4]
+            if psm=='7':
+                return SimpleNamespace(stdout='header\n1\t1\t1\t1\t1\t1\t194\t14\t12\t12\t80\t3\n')
+            self.assertEqual(psm,'11')
+            return SimpleNamespace(stdout='header\n1\t1\t1\t1\t1\t1\t194\t22\t12\t12\t80\t3\n1\t1\t1\t1\t1\t1\t354\t22\t12\t12\t80\t7\n')
+        with patch('visualocr.subprocess.run',side_effect=tesseract):
+            words=_ocr_words(binary,np.zeros_like(binary),[(rows,20)])
+        self.assertEqual(len(words),12)
+        self.assertEqual(sum(w[4]=='3' for w in words),6)
+        self.assertEqual(sum(w[4]=='7' for w in words),6)
+
     def test_seven_and_eight_string_staffs(self):
         for count in (7,8):
             with self.subTest(strings=count):

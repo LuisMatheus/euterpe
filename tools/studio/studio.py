@@ -216,6 +216,24 @@ def read_xml(data):
     if root.tag != 'score-partwise': raise StudioError('Use MusicXML score-partwise.')
     return root
 
+def normalize_oemer(data):
+    """Correct Oemer 0.1.8's part-level default tempo and note element order."""
+    root=read_xml(data)
+    for part in root.findall('part'):
+        first=part.find('measure')
+        for sound in part.findall('sound'):
+            part.remove(sound)
+            # This value is hardcoded by Oemer, not read from the source.
+            if sound.attrib != {'tempo':'90'} and first is not None:first.insert(0,sound)
+        for note in part.findall('.//note'):
+            voices=note.findall('voice')
+            for voice in voices:
+                note.remove(voice)
+                following=('type','dot','accidental','time-modification','stem','notehead','notehead-text','staff','beam','notations','lyric','play','listen')
+                index=next((i for i,child in enumerate(note) if child.tag in following),len(note))
+                note.insert(index,voice)
+    return ET.tostring(root,encoding='unicode',xml_declaration=True)
+
 def notes_at_measure(measure, tuning):
     result = []
     for n in measure.findall('note'):
